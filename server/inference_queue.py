@@ -26,7 +26,10 @@ Key Design Decisions:
 ─────────────────────
   1. One asyncio.Queue per session (not one global queue) so a slow session
      cannot starve a fast one. Each per-session queue is bounded (default: 4
-     frames) to apply backpressure at the client level.
+     frames) to apply backpressure at the client level. A session has at most
+     ONE frame in the thread pool at a time, so its frames run in order and a
+     slow processor fills the bounded queue instead of an unbounded executor
+     queue. Capacity per session = 1 in flight + MAX_QUEUE_PER_SESSION waiting.
 
   2. A single _dispatcher_loop() coroutine drains all per-session queues in
      round-robin order, packs up to MAX_BATCH_SIZE work items, and submits
@@ -35,8 +38,9 @@ Key Design Decisions:
 
   3. GPU inference is CPU-bound from asyncio's perspective (blocks a thread).
      We use a dedicated ThreadPoolExecutor with NUM_INFERENCE_THREADS workers.
-     Each worker calls FrameProcessor.process() synchronously, which is safe
-     because FrameProcessor has no shared mutable state between calls.
+     Each worker calls FrameProcessor.process() synchronously. Different
+     sessions run in parallel; frames of one session never do (see 1), because
+     the Session object they update is mutable.
 
   4. Each WorkItem carries its own asyncio.Future. The WebSocket handler awaits
      this future, so back-pressure flows naturally: if the thread pool is busy,
@@ -183,6 +187,14 @@ class InferenceQueue:
         # Ordered list of active session ids for round-robin dispatch
         self._session_order: List[str] = []
 
+        # Sessions with a frame currently in the thread pool. A session is
+        # stateful (rep counter, filters), so its frames must run one at a time
+        # and in order. This is also what makes the bounded per-session queue
+        # real backpressure: without it the dispatcher moved every frame into
+        # the executor's unbounded queue and the bounded queue never filled.
+        self._busy: set = set()
+        self._rr = 0   # rotating start index so no session is always first
+
         # Metrics
         self.metrics = QueueMetrics()
 
@@ -200,6 +212,9 @@ class InferenceQueue:
 
     async def start(self) -> None:
         self._loop    = asyncio.get_running_loop()
+        # Set on every submit and every finished frame, so the dispatcher wakes
+        # at once instead of polling (a 5 ms sleep is ~15 ms on Windows).
+        self._wake    = asyncio.Event()
         self._running = True
         self._dispatcher_task = asyncio.create_task(
             self._dispatcher_loop(), name="inference-dispatcher"
@@ -240,6 +255,7 @@ class InferenceQueue:
                         item.future.cancel()
                 except asyncio.QueueEmpty:
                     break
+        self._busy.discard(session_id)
         if session_id in self._session_order:
             self._session_order.remove(session_id)
         self.metrics.active_sessions = len(self._session_queues)
@@ -269,6 +285,7 @@ class InferenceQueue:
 
         try:
             q.put_nowait(item)
+            self._wake.set()
         except asyncio.QueueFull:
             self.metrics.total_dropped += 1
             item.future.cancel()
@@ -293,11 +310,18 @@ class InferenceQueue:
         """
         log.debug("InferenceQueue dispatcher started")
         while self._running:
+            # Clear BEFORE collecting: anything submitted after this line sets
+            # the event again, so no wake-up can be lost.
+            self._wake.clear()
             batch: List[WorkItem] = self._collect_batch()
 
             if not batch:
-                # Nothing ready — yield control briefly
-                await asyncio.sleep(DISPATCH_INTERVAL)
+                # Nothing ready — sleep until work arrives or a session frees up.
+                # The timeout is only a safety net.
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=max(DISPATCH_INTERVAL, 0.05))
+                except asyncio.TimeoutError:
+                    pass
                 continue
 
             self.metrics.total_batches += 1
@@ -318,16 +342,20 @@ class InferenceQueue:
         if not self._session_order:
             return batch
 
-        # Snapshot order to allow safe mutation during iteration
-        order = list(self._session_order)
+        # Snapshot order to allow safe mutation during iteration; rotate the
+        # starting point so a full batch does not always favour the same sessions.
+        start = self._rr % len(self._session_order)
+        order = self._session_order[start:] + self._session_order[:start]
+        self._rr += 1
         idx   = 0
         while len(batch) < MAX_BATCH_SIZE and idx < len(order):
             sid = order[idx]
             q   = self._session_queues.get(sid)
-            if q:
+            if q is not None and sid not in self._busy:
                 try:
                     item = q.get_nowait()
                     batch.append(item)
+                    self._busy.add(sid)        # released when its frame finishes
                 except asyncio.QueueEmpty:
                     pass
             idx += 1
@@ -373,20 +401,31 @@ class InferenceQueue:
             infer_ms  = (time.perf_counter() - t_infer) * 1000
             total_ms  = (time.perf_counter() - item.enqueue_time) * 1000
 
-            # Record metrics (event-loop thread via call_soon_threadsafe)
-            self._loop.call_soon_threadsafe(
-                self._record_metrics, queue_wait, infer_ms, total_ms
-            )
-            # Resolve the future on the event loop
-            self._loop.call_soon_threadsafe(
-                self._resolve_future, item.future, output
-            )
+            # One callback on the event loop: free the session, record metrics,
+            # then resolve. Freeing first means the caller never sees a result
+            # while its own session still looks busy.
+            self._post(self._complete, item, output, None, (queue_wait, infer_ms, total_ms))
         except Exception as exc:
             log.error("InferenceQueue worker error for session=%s: %s",
                       item.session_id, exc, exc_info=True)
-            self._loop.call_soon_threadsafe(
-                self._reject_future, item.future, exc
-            )
+            self._post(self._complete, item, None, exc, None)
+
+    def _complete(self, item: WorkItem, output: Any, exc: Optional[Exception], timings) -> None:
+        """Event loop only."""
+        self._busy.discard(item.session_id)
+        self._wake.set()
+        if exc is not None:
+            self._reject_future(item.future, exc)
+            return
+        self._record_metrics(*timings)
+        self._resolve_future(item.future, output)
+
+    def _post(self, callback, *args) -> None:
+        """Run callback on the event loop; a loop closed by shutdown is not an error."""
+        try:
+            self._loop.call_soon_threadsafe(callback, *args)
+        except RuntimeError:
+            pass
 
     # ── Future helpers (must be called on the event loop) ─────────────────────
 

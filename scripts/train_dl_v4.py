@@ -215,6 +215,8 @@ def build_sample_weights(
 ) -> np.ndarray:
     w = np.full(n_frames, outside_weight, dtype=np.float32)
     for s, e, q in zip(rep_starts, rep_ends, rep_qualities):
+        if q == -1:  # Phase-only annotation: retain the ordinary unrated weight.
+            continue
         s_i = int(max(0, s))
         e_i = int(min(n_frames - 1, e))
         if e_i < s_i:
@@ -297,8 +299,9 @@ def apply_merge(
 # ══════════════════════════════════════════════════════════════════════════════
  
 class VideoData:
-    def __init__(self, vid_key, keypoints, states, weights, n_reps=0):
+    def __init__(self, vid_key, keypoints, states, weights, n_reps=0, source_group=None):
         self.vid_key   = vid_key
+        self.source_group = source_group or vid_key
         self.keypoints = keypoints     # (N,17,2)
         self.states    = states        # (N,) merged local indices
         self.weights   = weights       # (N,)
@@ -338,6 +341,10 @@ def load_exercise_videos(
  
             states = label["frame_states"].astype(np.int64)
             names  = [str(s) for s in label["state_names"]]
+            if states.shape != (len(kp),) or np.any((states < 0) | (states >= len(names))):
+                if verbose:
+                    print(f"  [WARN] {vid_key}: misaligned or invalid state labels; skipping")
+                continue
             states, names = apply_merge(names, states, exercise)
  
             if state_names is None:
@@ -351,18 +358,16 @@ def load_exercise_videos(
             rep_ends      = label["rep_ends"].astype(np.int64)      if "rep_ends"      in label else np.array([], np.int64)
             rep_qualities = label["rep_qualities"].astype(np.int64) if "rep_qualities" in label else np.array([], np.int64)
  
-            N = min(len(kp), len(states))
-            kp, states = kp[:N], states[:N]
-            ncls = len(state_names)
-            bad = (states < 0) | (states >= ncls)
-            if bad.any():
-                states[bad] = 0
+            N = len(states)
             weights = build_sample_weights(N, rep_starts, rep_ends, rep_qualities)
             weights = apply_boundary_downweight(
                 weights, states, boundary_radius, boundary_factor)
  
+            source_group = str(label["source_group"].item()) if "source_group" in label else vid_key
+            if not source_group.strip():
+                raise ValueError("Empty source group")
             videos.append(VideoData(vid_key, kp, states, weights,
-                                    n_reps=len(rep_starts)))
+                                    n_reps=len(rep_starts), source_group=source_group))
             if verbose:
                 print(f"  [load] {vid_key}: {N} frames  "
                       f"{len(rep_starts)} reps  states={np.unique(states).tolist()}")
@@ -376,14 +381,17 @@ def load_exercise_videos(
  
  
 # ══════════════════════════════════════════════════════════════════════════════
-#  Video-wise split  (verbatim from v2)
+#  Source-group split; unlabeled groups retain the original video-wise split.
 # ══════════════════════════════════════════════════════════════════════════════
  
 def split_videos(videos, test_size=0.2, val_size=0.2, seed=42):
-    idx = np.arange(len(videos))
+    if not (0 < test_size < 1 and 0 < val_size < 1 and test_size + val_size < 1):
+        raise ValueError("Split fractions must be positive and leave a training partition")
+    groups = list(dict.fromkeys(v.source_group for v in videos))
+    idx = np.arange(len(groups))
     rng = np.random.default_rng(seed)
     rng.shuffle(idx)
-    n = len(videos)
+    n = len(groups)
     n_test = max(1, int(n * test_size)) if n >= 3 else 0
     n_val  = max(1, int(n * val_size))  if n >= 3 else 0
     if n >= 3:
@@ -393,9 +401,11 @@ def split_videos(videos, test_size=0.2, val_size=0.2, seed=42):
     test_idx = set(idx[:n_test].tolist())
     val_idx  = set(idx[n_test:n_test + n_val].tolist())
     train, val, test = [], [], []
-    for i, v in enumerate(videos):
-        if i in test_idx:   test.append(v)
-        elif i in val_idx:  val.append(v)
+    test_groups = {groups[i] for i in test_idx}
+    val_groups = {groups[i] for i in val_idx}
+    for v in videos:
+        if v.source_group in test_groups:   test.append(v)
+        elif v.source_group in val_groups:  val.append(v)
         else:               train.append(v)
     return train, val, test
  
@@ -1249,6 +1259,10 @@ def train_one_exercise(exercise, videos, state_names, device, args):
         "test_acc":     float(test_acc),
         "epochs_run":   epoch,
         "version":      "dl_v4",
+        "data_split": {
+            name: [{"video": v.vid_key, "source_group": v.source_group} for v in partition]
+            for name, partition in (("train", train_v), ("validation", val_v), ("test", test_v))
+        },
     }, ckpt_path)
     print(f"  Saved → {ckpt_path}")
  

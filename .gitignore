@@ -22,10 +22,9 @@ models/*.trt
 
 # ── Data (use DVC or S3) ─────────────────────────────────────────────────────
 data/raw/
+data/external/
 data/processed/*.npz
 data/processed/normalizer_stats.json
-/data/
-*.zip
 
 # ── Environment ───────────────────────────────────────────────────────────────
 .env
@@ -37,7 +36,13 @@ data/processed/normalizer_stats.json
 *.swp
 
 # ── Benchmark results ─────────────────────────────────────────────────────────
-results/
+results/*
+# The installed push-up norms (aggregate numbers from Mendeley kgbb3yn47p v3, CC BY 4.0) and
+# their evaluation are published so a clone can run the form check; nothing else in results/.
+!results/form_norms/
+results/form_norms/*
+!results/form_norms/pushup_side_v6.json
+!results/form_norms/pushup_side_v6_evaluation.json
 benchmarks/results/
 voice_cache/
 
@@ -50,6 +55,30 @@ voice_cache/
 .DS_Store
 Thumbs.db
 
-# Downloaded third-party base model
-/yolov8n.pt
-/checkpoints_v3/*.pt
+# ── Publication (2026-11-14): nothing derived from people's videos, no weights ──
+# Datasets, labels, keypoints and review outputs can show or describe real people and
+# come from sources with different licences: none of it is published.
+data/
+!data/.gitkeep
+Video/
+*.mkv
+*.webm
+*.jpg
+*.jpeg
+*.png
+*.npz
+*.wav
+*.mp3
+# Model weights (trained checkpoints, YOLO, RTMPose): downloaded or trained locally
+*.pt
+*.pth
+*.onnx
+*.engine
+*.trt
+checkpoints_v3/*
+!checkpoints_v3/training_summary_v4.json
+# Local tools and caches
+.vs/
+.claude/
+*.sqlite
+*.zip

@@ -1,0 +1,854 @@
+{
+  "summary": {
+    "exercise": "pushup",
+    "view": "side",
+    "checks": [
+      "depth",
+      "lockout",
+      "hip_sag",
+      "hip_pike"
+    ],
+    "clips": 10,
+    "undecided": 3,
+    "confusion": {
+      "bad_flagged": 3,
+      "bad_passed": 0,
+      "good_passed": 3,
+      "good_flagged": 1
+    },
+    "sensitivity": 1.0,
+    "specificity": 0.75,
+    "balanced_accuracy": 0.875,
+    "auc_fail_share": 0.8333333333333334,
+    "rule": {
+      "threshold": 2.0,
+      "clip_flag_share": 0.5
+    },
+    "caveats": [
+      "Clip-level labels from the dataset; which error a bad clip has is not labelled",
+      "10 clips from about 9 people: an interval on these numbers is wide",
+      "Single dataset, single recording setup; not validated on other cameras or people"
+    ]
+  },
+  "clips": [
+    {
+      "id": "mv_subject_002_push_up_bad_side",
+      "label": "bad",
+      "subject": "mv:002",
+      "side": "left",
+      "shoulder_ratio": 0.16895170084571723,
+      "tracking": "ok",
+      "reps": 12,
+      "measured_reps": 12,
+      "failed_reps": 12,
+      "fail_share": 1.0,
+      "flagged": true,
+      "issues": {
+        "hip_sag": 12
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 84.17645913364724,
+          "lockout": 152.53139629367604,
+          "hip_sag": 0.10548884067983902,
+          "hip_pike": 0.013389397943841745
+        },
+        {
+          "depth": 83.78103593629113,
+          "lockout": 155.2662915083055,
+          "hip_sag": 0.11201454650870342,
+          "hip_pike": -0.07722054994789017
+        },
+        {
+          "depth": 90.73694032515826,
+          "lockout": 156.3867839341582,
+          "hip_sag": 0.2986008202179255,
+          "hip_pike": -0.08519135748495137
+        },
+        {
+          "depth": 97.0709480661832,
+          "lockout": 159.00437309472164,
+          "hip_sag": 0.09154310897172767,
+          "hip_pike": -0.05631713958072419
+        },
+        {
+          "depth": 97.50946162800803,
+          "lockout": 154.8414335792783,
+          "hip_sag": 0.08921903734655784,
+          "hip_pike": -0.05060091958396126
+        },
+        {
+          "depth": 98.87691260537439,
+          "lockout": 151.93181458486703,
+          "hip_sag": 0.0895829544924084,
+          "hip_pike": -0.045386297607455155
+        },
+        {
+          "depth": 97.73315484898883,
+          "lockout": 155.13177730728077,
+          "hip_sag": 0.09061458284892838,
+          "hip_pike": -0.005712862424474276
+        },
+        {
+          "depth": 95.09166013634069,
+          "lockout": 154.63478207443634,
+          "hip_sag": 0.0857557027672844,
+          "hip_pike": -0.0704804075436711
+        },
+        {
+          "depth": 92.87671384294472,
+          "lockout": 153.556054992502,
+          "hip_sag": 0.0796434422316098,
+          "hip_pike": -0.04257189548109943
+        },
+        {
+          "depth": 99.43159973882435,
+          "lockout": 156.02215197171859,
+          "hip_sag": 0.07891898115079626,
+          "hip_pike": -0.05197379595216211
+        },
+        {
+          "depth": 96.73641156964952,
+          "lockout": 151.09861271292002,
+          "hip_sag": 0.09568853768043892,
+          "hip_pike": -0.05861727876699182
+        },
+        {
+          "depth": 95.78343471401445,
+          "lockout": 150.54319121587923,
+          "hip_sag": 0.08517627831875772,
+          "hip_pike": -0.07460691862298091
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_003_push_up_bad_side",
+      "label": "bad",
+      "subject": "mv:003",
+      "side": "left",
+      "shoulder_ratio": 0.16384999951602966,
+      "tracking": "unreliable",
+      "reps": 9,
+      "measured_reps": 9,
+      "failed_reps": 9,
+      "fail_share": null,
+      "flagged": null,
+      "issues": {
+        "depth": 4,
+        "hip_sag": 9
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 134.25142358722167,
+          "lockout": 164.25351624575367,
+          "hip_sag": 0.0718704089908932,
+          "hip_pike": -0.051483847250349955
+        },
+        {
+          "depth": 134.36662760247137,
+          "lockout": 159.9651962973705,
+          "hip_sag": 0.07628055196474624,
+          "hip_pike": -0.02300124885327192
+        },
+        {
+          "depth": 34.50815011529244,
+          "lockout": 148.91053098259326,
+          "hip_sag": 0.0781185375632443,
+          "hip_pike": -0.06869173542704317
+        },
+        {
+          "depth": 139.58170736109827,
+          "lockout": 168.76160456405955,
+          "hip_sag": 0.08511816960019239,
+          "hip_pike": -0.06716162967215651
+        },
+        {
+          "depth": 131.33460520424777,
+          "lockout": 166.97723483971035,
+          "hip_sag": 0.09186721918542548,
+          "hip_pike": -0.06478440012382396
+        },
+        {
+          "depth": 99.35706894925224,
+          "lockout": 159.8170165136355,
+          "hip_sag": 0.08634630716378063,
+          "hip_pike": -0.06202884995073077
+        },
+        {
+          "depth": 99.57399231589159,
+          "lockout": 158.58953649908605,
+          "hip_sag": 0.07470223045364952,
+          "hip_pike": -0.04750780700672773
+        },
+        {
+          "depth": 20.88928520549617,
+          "lockout": 145.3663323429516,
+          "hip_sag": 0.08390791843983457,
+          "hip_pike": -0.05891998278843475
+        },
+        {
+          "depth": 5.867430275900574,
+          "lockout": 165.522980932852,
+          "hip_sag": 0.08751042283698128,
+          "hip_pike": -0.049670517609046144
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_005_push_up_good_side",
+      "label": "good",
+      "subject": "mv:005",
+      "side": "left",
+      "shoulder_ratio": 0.32304899660175135,
+      "tracking": "ok",
+      "reps": 6,
+      "measured_reps": 6,
+      "failed_reps": 6,
+      "fail_share": 1.0,
+      "flagged": true,
+      "issues": {
+        "hip_pike": 6,
+        "lockout": 1
+      },
+      "norm_donor_subjects": [
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 55.09818678274333,
+          "lockout": 153.99878747534558,
+          "hip_sag": -0.024298259349221026,
+          "hip_pike": 0.0895416897405875
+        },
+        {
+          "depth": 34.77377370888339,
+          "lockout": 148.6737384002541,
+          "hip_sag": -0.02421247729435028,
+          "hip_pike": 0.06786470268550385
+        },
+        {
+          "depth": 39.251954656833796,
+          "lockout": 151.01345122371305,
+          "hip_sag": -0.028015541675702294,
+          "hip_pike": 0.06312260900973785
+        },
+        {
+          "depth": 50.63265025536581,
+          "lockout": 149.87734480704853,
+          "hip_sag": -0.0180644088972894,
+          "hip_pike": 0.06015634542604276
+        },
+        {
+          "depth": 47.54936604451144,
+          "lockout": 154.31519983772446,
+          "hip_sag": -0.015865981754062296,
+          "hip_pike": 0.09803344455487573
+        },
+        {
+          "depth": 39.10175954474126,
+          "lockout": 145.47012318332835,
+          "hip_sag": -0.012602300192327926,
+          "hip_pike": 0.08209050962752956
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_006_push_up_good_side",
+      "label": "good",
+      "subject": "mv:005",
+      "side": "left",
+      "shoulder_ratio": 0.2833005064196239,
+      "tracking": "ok",
+      "reps": 15,
+      "measured_reps": 15,
+      "failed_reps": 5,
+      "fail_share": 0.3333333333333333,
+      "flagged": false,
+      "issues": {
+        "lockout": 5
+      },
+      "norm_donor_subjects": [
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 104.05967521022568,
+          "lockout": 153.13930365350345,
+          "hip_sag": null,
+          "hip_pike": null
+        },
+        {
+          "depth": 100.72682638148038,
+          "lockout": 149.38245732885323,
+          "hip_sag": null,
+          "hip_pike": null
+        },
+        {
+          "depth": 102.38614737524694,
+          "lockout": 152.61151075009616,
+          "hip_sag": null,
+          "hip_pike": null
+        },
+        {
+          "depth": 100.65577335807758,
+          "lockout": 149.77993491725107,
+          "hip_sag": -0.0073729949658427555,
+          "hip_pike": 0.02557758915100276
+        },
+        {
+          "depth": 103.94610487682722,
+          "lockout": 148.93134363301945,
+          "hip_sag": -0.0064335995401283265,
+          "hip_pike": 0.020880956734747314
+        },
+        {
+          "depth": 103.2040357810751,
+          "lockout": 148.93782694989736,
+          "hip_sag": -0.014074811838459761,
+          "hip_pike": 0.02345153803482968
+        },
+        {
+          "depth": 105.76131631934841,
+          "lockout": 146.72128252375165,
+          "hip_sag": -0.003239420573496985,
+          "hip_pike": 0.02524694886780736
+        },
+        {
+          "depth": 107.64237852446264,
+          "lockout": 145.35628472659081,
+          "hip_sag": -0.002319996323646138,
+          "hip_pike": 0.020175707037589485
+        },
+        {
+          "depth": 107.76515681169174,
+          "lockout": 146.17000254974153,
+          "hip_sag": -0.013248576105670458,
+          "hip_pike": 0.031026839743093195
+        },
+        {
+          "depth": 101.92414106841764,
+          "lockout": 144.73718459922813,
+          "hip_sag": -0.01595639908473112,
+          "hip_pike": 0.026248767431427705
+        },
+        {
+          "depth": 97.91405527339231,
+          "lockout": 146.78609932567622,
+          "hip_sag": -0.01789829599219493,
+          "hip_pike": 0.02861179393377762
+        },
+        {
+          "depth": 102.35287577281991,
+          "lockout": 152.41943924880152,
+          "hip_sag": -0.006645051419588884,
+          "hip_pike": 0.027356652866525232
+        },
+        {
+          "depth": 100.97822072497824,
+          "lockout": 148.2075098308681,
+          "hip_sag": -0.007670631667027005,
+          "hip_pike": 0.022836112999104676
+        },
+        {
+          "depth": 100.36570016355492,
+          "lockout": 141.88749623437735,
+          "hip_sag": -0.002856524262860056,
+          "hip_pike": 0.026307704508735985
+        },
+        {
+          "depth": 98.28751120637422,
+          "lockout": 142.44136563263146,
+          "hip_sag": -0.010032852633308817,
+          "hip_pike": 0.024781685906287817
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_009_push_up_bad_side",
+      "label": "bad",
+      "subject": "mv:009",
+      "side": "left",
+      "shoulder_ratio": 0.18365455385122081,
+      "tracking": "ok",
+      "reps": 0,
+      "measured_reps": 0,
+      "failed_reps": 0,
+      "fail_share": null,
+      "flagged": null,
+      "issues": {},
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": []
+    },
+    {
+      "id": "mv_subject_012_push_up_good_side",
+      "label": "good",
+      "subject": "mv:012",
+      "side": "left",
+      "shoulder_ratio": 0.10101528084646559,
+      "tracking": "ok",
+      "reps": 17,
+      "measured_reps": 17,
+      "failed_reps": 3,
+      "fail_share": 0.17647058823529413,
+      "flagged": false,
+      "issues": {
+        "hip_sag": 3
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 84.65907773616766,
+          "lockout": 156.01695135645065,
+          "hip_sag": 0.00837300171295433,
+          "hip_pike": 0.024728101664290632
+        },
+        {
+          "depth": 95.30281287936447,
+          "lockout": 152.06272295421303,
+          "hip_sag": 0.009442858879699175,
+          "hip_pike": 0.017637305042163917
+        },
+        {
+          "depth": 91.29696845137383,
+          "lockout": 156.60112013968376,
+          "hip_sag": 0.0078712592189958,
+          "hip_pike": 0.015028015692417138
+        },
+        {
+          "depth": 107.57438700835269,
+          "lockout": 155.56728938797448,
+          "hip_sag": 0.014028398767915059,
+          "hip_pike": 0.010469288038349017
+        },
+        {
+          "depth": 101.58657936483863,
+          "lockout": 156.1391261551899,
+          "hip_sag": 0.006593267945300606,
+          "hip_pike": 0.005913804961493769
+        },
+        {
+          "depth": 113.98583828669561,
+          "lockout": 155.7663343708103,
+          "hip_sag": 0.011618415760866932,
+          "hip_pike": 0.011891876295392064
+        },
+        {
+          "depth": 111.9445218024503,
+          "lockout": 152.83137581000653,
+          "hip_sag": 0.011819636198751074,
+          "hip_pike": 0.01319428277823185
+        },
+        {
+          "depth": 104.6601053979537,
+          "lockout": 148.81766294925058,
+          "hip_sag": 0.014834171408057288,
+          "hip_pike": 0.014977195748122467
+        },
+        {
+          "depth": 90.77207283748713,
+          "lockout": 146.26179570130697,
+          "hip_sag": 0.0062432449626182995,
+          "hip_pike": 0.012641558830443227
+        },
+        {
+          "depth": 96.31907929781086,
+          "lockout": 146.5695815911627,
+          "hip_sag": 0.0004896369939892472,
+          "hip_pike": 0.016010548145068353
+        },
+        {
+          "depth": 102.68124120008044,
+          "lockout": 155.46334052372026,
+          "hip_sag": 0.017848187828131815,
+          "hip_pike": 0.0015453676987698677
+        },
+        {
+          "depth": 114.20501695990443,
+          "lockout": 155.29191023270405,
+          "hip_sag": 0.02204967267750836,
+          "hip_pike": 0.010748415181389925
+        },
+        {
+          "depth": 119.7094497331427,
+          "lockout": 147.75113337873432,
+          "hip_sag": 0.012446310458040755,
+          "hip_pike": 0.02031308384621817
+        },
+        {
+          "depth": 107.1556923549778,
+          "lockout": 162.41436407398604,
+          "hip_sag": 0.02905421491759291,
+          "hip_pike": 0.01721322146007103
+        },
+        {
+          "depth": 110.46010860164316,
+          "lockout": 152.0916942543202,
+          "hip_sag": 0.033481007144178364,
+          "hip_pike": -0.005245055387771496
+        },
+        {
+          "depth": 116.8773062254943,
+          "lockout": 154.7169000348286,
+          "hip_sag": 0.019557288662060288,
+          "hip_pike": 0.0026846250000105536
+        },
+        {
+          "depth": 100.35380358136517,
+          "lockout": 160.8286718555461,
+          "hip_sag": 0.03534682267166281,
+          "hip_pike": 0.0003413912699116847
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_015_push_up_bad_side",
+      "label": "bad",
+      "subject": "mv:015",
+      "side": "left",
+      "shoulder_ratio": 0.2316587214959145,
+      "tracking": "ok",
+      "reps": 6,
+      "measured_reps": 6,
+      "failed_reps": 3,
+      "fail_share": 0.5,
+      "flagged": true,
+      "issues": {
+        "hip_pike": 3
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 98.50959820176107,
+          "lockout": 164.73020205326193,
+          "hip_sag": -0.01476391941481917,
+          "hip_pike": 0.0786232869569283
+        },
+        {
+          "depth": 107.0163887621517,
+          "lockout": 166.9230149710726,
+          "hip_sag": -0.028994819728325384,
+          "hip_pike": 0.045534599597459285
+        },
+        {
+          "depth": 72.91914971002242,
+          "lockout": 155.3185954217962,
+          "hip_sag": -0.03343922965853367,
+          "hip_pike": 0.04954315285539712
+        },
+        {
+          "depth": 116.00944908444643,
+          "lockout": 170.74132910798127,
+          "hip_sag": 0.006875273921482325,
+          "hip_pike": 0.05472334086907657
+        },
+        {
+          "depth": 115.3134319744816,
+          "lockout": 169.59243662092007,
+          "hip_sag": -0.037390767928658336,
+          "hip_pike": 0.09446124833942621
+        },
+        {
+          "depth": 93.21540101137732,
+          "lockout": 159.68450137845127,
+          "hip_sag": -0.03362354899321049,
+          "hip_pike": 0.07015280645182564
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_018_push_up_good_side",
+      "label": "good",
+      "subject": "mv:018",
+      "side": "left",
+      "shoulder_ratio": 0.09593525815129371,
+      "tracking": "ok",
+      "reps": 8,
+      "measured_reps": 8,
+      "failed_reps": 0,
+      "fail_share": 0.0,
+      "flagged": false,
+      "issues": {},
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012"
+      ],
+      "rep_values": [
+        {
+          "depth": 90.87268410991301,
+          "lockout": 154.49247020719824,
+          "hip_sag": 0.01399152816358577,
+          "hip_pike": 0.02534742348644935
+        },
+        {
+          "depth": 87.0092893087107,
+          "lockout": 155.35136746987038,
+          "hip_sag": 0.013260527898384094,
+          "hip_pike": 0.029369164830583636
+        },
+        {
+          "depth": 80.65722737821542,
+          "lockout": 153.25120157440475,
+          "hip_sag": 0.015037188042410353,
+          "hip_pike": 0.03052154473099841
+        },
+        {
+          "depth": 73.18578828813106,
+          "lockout": 156.731625021005,
+          "hip_sag": 0.011816554833633846,
+          "hip_pike": 0.032665956700151565
+        },
+        {
+          "depth": 85.07725177916714,
+          "lockout": 150.60508234590105,
+          "hip_sag": 0.008148693781281397,
+          "hip_pike": 0.038109497484220725
+        },
+        {
+          "depth": 83.74263134311282,
+          "lockout": 149.14628083151342,
+          "hip_sag": 0.00305688220049047,
+          "hip_pike": 0.035468830743939236
+        },
+        {
+          "depth": 73.6316453786097,
+          "lockout": 153.65242342188742,
+          "hip_sag": 0.014897670305802016,
+          "hip_pike": 0.03878435491812186
+        },
+        {
+          "depth": 82.77195876723728,
+          "lockout": 155.8737890720798,
+          "hip_sag": 0.019814367325741516,
+          "hip_pike": 0.030069936415870403
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_021_push_up_bad_side",
+      "label": "bad",
+      "subject": "mv:021",
+      "side": "left",
+      "shoulder_ratio": 0.10799604717801312,
+      "tracking": "ok",
+      "reps": 9,
+      "measured_reps": 9,
+      "failed_reps": 9,
+      "fail_share": 1.0,
+      "flagged": true,
+      "issues": {
+        "lockout": 8,
+        "hip_sag": 4,
+        "hip_pike": 1
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 100.65322541245258,
+          "lockout": 131.40466099968842,
+          "hip_sag": 0.03941133896410004,
+          "hip_pike": -0.035471686198048136
+        },
+        {
+          "depth": 107.08388423373862,
+          "lockout": 131.68068705122417,
+          "hip_sag": 0.04378011086263464,
+          "hip_pike": -0.02533725474242192
+        },
+        {
+          "depth": 106.2012894096937,
+          "lockout": 131.37610725974923,
+          "hip_sag": 0.041399060672656016,
+          "hip_pike": -0.029398923753557838
+        },
+        {
+          "depth": 105.63269321941195,
+          "lockout": 132.2805038502239,
+          "hip_sag": 0.042038730370457106,
+          "hip_pike": -0.0308003479630082
+        },
+        {
+          "depth": 105.79972878575043,
+          "lockout": 132.2295396180085,
+          "hip_sag": 0.03934657548273705,
+          "hip_pike": -0.02790058081175521
+        },
+        {
+          "depth": 98.20619893690474,
+          "lockout": 129.05117404303442,
+          "hip_sag": 0.03705594173690468,
+          "hip_pike": -0.031361835016564955
+        },
+        {
+          "depth": 102.15887284324741,
+          "lockout": 128.63094503029131,
+          "hip_sag": 0.03883224927258395,
+          "hip_pike": -0.021858152802536817
+        },
+        {
+          "depth": 97.37383861363969,
+          "lockout": 131.1245186266342,
+          "hip_sag": 0.029505722323301654,
+          "hip_pike": -0.021931053159519032
+        },
+        {
+          "depth": 104.32778622620461,
+          "lockout": 148.61813873149944,
+          "hip_sag": 0.0480130988226181,
+          "hip_pike": 0.05962548010974718
+        }
+      ]
+    },
+    {
+      "id": "mv_subject_024_push_up_good_side",
+      "label": "good",
+      "subject": "mv:024",
+      "side": "left",
+      "shoulder_ratio": 0.08022063451897894,
+      "tracking": "unreliable",
+      "reps": 3,
+      "measured_reps": 3,
+      "failed_reps": 2,
+      "fail_share": null,
+      "flagged": null,
+      "issues": {
+        "lockout": 1,
+        "hip_sag": 1
+      },
+      "norm_donor_subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "rep_values": [
+        {
+          "depth": 88.6045254809495,
+          "lockout": 141.46395171080854,
+          "hip_sag": 0.03924073013715359,
+          "hip_pike": -0.022428639124656924
+        },
+        {
+          "depth": 73.4599874576711,
+          "lockout": 143.19684202396172,
+          "hip_sag": 0.026209442139222577,
+          "hip_pike": -0.010336445397132148
+        },
+        {
+          "depth": 110.47908620987235,
+          "lockout": 173.99525698083295,
+          "hip_sag": 0.04562023339967509,
+          "hip_pike": 0.018460126684326145
+        }
+      ]
+    }
+  ],
+  "norms_all_good": {
+    "version": "pushup_form_norms_v1",
+    "exercise": "pushup",
+    "view": "side",
+    "policy": {
+      "min_pose_score": 0.3,
+      "min_visible": 0.8,
+      "min_samples": 5,
+      "threshold": 2.0,
+      "floor_degrees": 4.0,
+      "floor_fraction": 0.015,
+      "max_shoulder_ratio": 0.39,
+      "min_body_horizontal": 0.5,
+      "clip_flag_share": 0.5
+    },
+    "checks": {
+      "depth": {
+        "status": "measured",
+        "unit": "degrees",
+        "error_direction": "high",
+        "median": 100.51073676081626,
+        "sigma": 12.207868031503667,
+        "floor_applied": false,
+        "p05": 41.326307503753206,
+        "p95": 114.15022229160222,
+        "reps": 46,
+        "subjects": 3
+      },
+      "lockout": {
+        "status": "measured",
+        "unit": "degrees",
+        "error_direction": "low",
+        "median": 152.07720860426662,
+        "sigma": 4.93727355896306,
+        "floor_applied": false,
+        "p05": 144.8919596310688,
+        "p95": 156.69899880067467,
+        "reps": 46,
+        "subjects": 3
+      },
+      "hip_sag": {
+        "status": "measured",
+        "unit": "body_length",
+        "error_direction": "high",
+        "median": 0.006593267945300606,
+        "sigma": 0.01668654421828555,
+        "floor_applied": false,
+        "p05": -0.02359767045464419,
+        "p95": 0.028353760693584446,
+        "reps": 43,
+        "subjects": 3
+      },
+      "hip_pike": {
+        "status": "measured",
+        "unit": "body_length",
+        "error_direction": "high",
+        "median": 0.024781685906287817,
+        "sigma": 0.015,
+        "floor_applied": true,
+        "p05": 0.0016592934288939363,
+        "p95": 0.08066792893332697,
+        "reps": 43,
+        "subjects": 3
+      }
+    },
+    "provenance": {
+      "dataset": "Mendeley Data kgbb3yn47p v3 (CC BY 4.0)",
+      "landing": "https://doi.org/10.17632/kgbb3yn47p.3",
+      "clips": [
+        "mv_subject_005_push_up_good_side",
+        "mv_subject_006_push_up_good_side",
+        "mv_subject_012_push_up_good_side",
+        "mv_subject_018_push_up_good_side"
+      ],
+      "subjects": [
+        "mv:005",
+        "mv:012",
+        "mv:018"
+      ],
+      "pose_conditions": "upload pipeline: ffmpeg 15 fps, 960 px, YOLO + RTMPose, RTS"
+    },
+    "interpretation": "range_of_correct_form_reps_in_one_public_dataset_not_a_medical_standard"
+  }
+}

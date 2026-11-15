@@ -58,6 +58,7 @@ class SessionEndResponse(BaseModel):
     message:            str   = "Session ended"
     track_id_switches:  int   = Field(0,   description="Total subject identity switches")
     track_stability:    float = Field(0.0, description="Fraction of frames with confirmed match")
+    form_report:        Optional[dict] = Field(None, description="Push-ups: per-rep form verdicts and totals (live_form.summary)")
 
 
 class HealthResponse(BaseModel):

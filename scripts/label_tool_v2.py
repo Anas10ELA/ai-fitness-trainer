@@ -180,8 +180,9 @@ EXERCISE_CONFIG: Dict[str, Dict] = {
             ("mc_plank",       "1", (180, 180, 180)),
             ("mc_knee_in",     "2", ( 80, 160, 255)),
             ("mc_knee_flexed", "3", ( 60, 220,  60)),
+            ("mc_returning",   "4", (255, 160,  40)),
         ],
-        "rep_note": "plank → knee_in → knee_flexed  (any leg)",
+        "rep_note": "plank → knee_in → knee_flexed → returning (one drive per leg)",
     },
     "plank": {
         "timed": True,
@@ -295,16 +296,16 @@ class Rep:
 
     @property
     def is_rated(self) -> bool:
-        return self.quality is not None
+        return self.quality is not None and 0 <= self.quality <= 9
 
     @property
     def quality_pct(self) -> int:
-        if self.quality is None:
+        if not self.is_rated:
             return 0
         return max(10, self.quality * 10)
 
     def quality_color(self) -> Tuple[int,int,int]:
-        if self.quality is None:
+        if not self.is_rated:
             return (80, 80, 80)
         if self.quality >= 7:
             return (60, 200, 60)
@@ -323,7 +324,8 @@ class LabelSession:
     _INFO_X = 474
     _FONT   = cv2.FONT_HERSHEY_SIMPLEX
 
-    def __init__(self, keypoints, scores, exercise, video_id, existing=None):
+    def __init__(self, keypoints, scores, exercise, video_id, existing=None,
+                 allow_empty_reps=False):
         self.kp        = keypoints
         self.sc        = scores
         self.exercise  = exercise
@@ -331,6 +333,7 @@ class LabelSession:
         self.n_frames  = len(keypoints)
         self.cfg       = EXERCISE_CONFIG[exercise]
         self.is_timed  = self.cfg["timed"]
+        self.allow_empty_reps = allow_empty_reps
 
         # key char → state index  (1,2,3,4,5)
         self._key_map: Dict[str, int] = {
@@ -400,7 +403,7 @@ class LabelSession:
                 if self._open_rep is not None:
                     print("  [BLOCKED] Close the open rep first — press [e]")
                     continue
-                if not self.is_timed and len(self.reps) == 0:
+                if not self.is_timed and not self.allow_empty_reps and len(self.reps) == 0:
                     print("  [BLOCKED] Mark at least one rep with [s]...[e]")
                     continue
                 cv2.destroyWindow(win)
@@ -490,9 +493,9 @@ class LabelSession:
         return {
             "frame_states":      np.array(self.frame_states, dtype=np.int32),
             "frame_state_names": np.array(
-                [state_names[i] for i in self.frame_states], dtype=object),
+                [state_names[i] for i in self.frame_states], dtype=str),
             "reps":       self.reps,          # List[Rep] passed to RatingScreen
-            "state_names": np.array(state_names, dtype=object),
+            "state_names": np.array(state_names, dtype=str),
             "exercise":   self.exercise,
             "video_id":   self.video_id,
             "n_frames":   self.n_frames,
@@ -852,6 +855,44 @@ class RatingScreen:
 #  CLI
 # ══════════════════════════════════════════════════════════════════════════════
 
+def seed_review_data(data, exercise, video_id):
+    """Validate embedded seeds and keep their provenance through manual review."""
+    names = [s[0] for s in EXERCISE_CONFIG[exercise]["states"]]
+    kp, scores, states = (data[k] for k in ("keypoints", "scores", "frame_states"))
+    starts, ends, qualities = (data[k] for k in ("rep_starts", "rep_ends", "rep_qualities"))
+    if (str(data["label_origin"]) != "assistant_visual_review" or
+            str(data["video_id"]) != video_id or str(data["exercise"]) != exercise or
+            kp.shape != (len(kp), 17, 2) or scores.shape != (len(kp), 17) or
+            states.shape != (len(kp),) or not len(kp) or states.dtype.kind not in "iu" or
+            np.any((states < 0) | (states >= len(names))) or data["state_names"].tolist() != names or
+            data["frame_ids"].shape != states.shape or
+            starts.ndim != 1 or starts.dtype.kind not in "iu" or ends.dtype.kind not in "iu" or
+            ends.shape != starts.shape or qualities.shape != starts.shape or
+            np.any(starts < 0) or np.any(ends >= len(kp)) or np.any(ends < starts) or
+            np.any(starts[1:] <= ends[:-1])):
+        raise ValueError("Incompatible seed metadata")
+    existing = {k:data[k] for k in ("frame_states", "rep_starts", "rep_ends", "rep_qualities")}
+    provenance = {k:data[k] for k in ("keypoints", "scores", "source_video", "source_group",
+                  "source_fingerprint", "source_pose_row_start", "source_pose_row_end", "frame_ids")}
+    for key in ("nominal_fps", "decoder_seconds", "decoder_clock_valid", "track_ids",
+                "exercise_variant", "partial_edges", "review_note", "supersedes_label_sha256"):
+        if key in data:
+            provenance[key] = data[key]
+    provenance.update(label_origin="interactive_review", coach_approved=False)
+    return existing, provenance
+
+
+def pack_unrated(partial):
+    result = {k:v for k,v in partial.items() if k != "reps"}
+    reps = partial["reps"]
+    if any(not r.is_closed for r in reps):
+        raise ValueError("Close every repetition before saving")
+    result.update(rep_starts=np.array([r.start for r in reps], dtype=np.int32),
+                  rep_ends=np.array([r.end for r in reps], dtype=np.int32),
+                  rep_qualities=np.full(len(reps), -1, dtype=np.int32))
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Label Tool v2 — states + rep boundaries + quality rating"
@@ -859,11 +900,18 @@ def main() -> None:
     parser.add_argument("--processed-dir", default="data/processed")
     parser.add_argument("--labeled-dir",   default="data/labeled_v2")
     parser.add_argument("--exercise",      default=None)
+    parser.add_argument("--video-id",      default=None, help="Only review this video stem")
+    parser.add_argument("--review-seeds", action="store_true",
+                        help="Start from embedded assistant-reviewed phase labels and save a separate review")
+    parser.add_argument("--phase-only", action="store_true",
+                        help="Save phases and optional complete reps without form ratings; permits partial clips")
     parser.add_argument("--overwrite",     action="store_true")
     args = parser.parse_args()
 
     proc_dir    = Path(args.processed_dir)
     labeled_dir = Path(args.labeled_dir)
+    if args.review_seeds and proc_dir.resolve() == labeled_dir.resolve():
+        parser.error("Use a separate --labeled-dir to preserve the seed annotations.")
 
     if not proc_dir.exists():
         print(f"[ERROR] processed-dir not found: {proc_dir}")
@@ -878,6 +926,8 @@ def main() -> None:
             print(f"  [SKIP] {ex_name} — not in EXERCISE_CONFIG")
             continue
         for npz in sorted(ex_dir.glob("*.npz")):
+            if args.video_id and npz.stem != args.video_id:
+                continue
             npz_files.append((ex_name, npz))
 
     if not npz_files:
@@ -900,15 +950,18 @@ def main() -> None:
             continue
 
         print(f"  [LOAD]  {ex_name}/{video_id}")
+        existing = None
+        provenance = {}
         try:
-            data = np.load(npz_path, allow_pickle=True)
-            kp   = data["keypoints"]
-            sc   = data["scores"]
+            with np.load(npz_path, allow_pickle=False) as data:
+                kp = data["keypoints"]
+                sc = data["scores"]
+                if args.review_seeds:
+                    existing, provenance = seed_review_data(data, ex_name, video_id)
         except Exception as e:
             print(f"  [ERROR] {e}")
             continue
 
-        existing = None
         if out_file.exists():
             try:
                 existing = dict(np.load(out_file, allow_pickle=True))
@@ -917,7 +970,7 @@ def main() -> None:
                 pass
 
         # ── Phase 1: label frames + mark reps ────────────────────────────────
-        phase1 = LabelSession(kp, sc, ex_name, video_id, existing)
+        phase1 = LabelSession(kp, sc, ex_name, video_id, existing, allow_empty_reps=args.phase_only)
         result = phase1.run()
 
         if result is None:
@@ -933,7 +986,9 @@ def main() -> None:
         partial = result
 
         # Timed exercises: no rating screen needed
-        if EXERCISE_CONFIG[ex_name]["timed"]:
+        if args.phase_only:
+            final = pack_unrated(partial)
+        elif EXERCISE_CONFIG[ex_name]["timed"]:
             final = {
                 "frame_states":      partial["frame_states"],
                 "frame_state_names": partial["frame_state_names"],
@@ -956,6 +1011,7 @@ def main() -> None:
 
         np.savez_compressed(
             out_file,
+            **provenance,
             frame_states       = final["frame_states"],
             frame_state_names  = final["frame_state_names"],
             rep_starts         = final["rep_starts"],

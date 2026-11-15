@@ -158,6 +158,23 @@ _A = {
 # hard so the filter follows the user ~1:1; lower R so fresh measurements
 # dominate. New Q/R ratio ≈ 50 → steady-state gain ≈ 0.8-0.95 (was ~0.5 → near
 # zero gain). This keeps single-pixel jitter suppressed while tracking motion live.
+#
+# MEASURED BEHAVIOUR (2026-11-10, see docs/upload_first_ar.md): the gain claim
+# above does not hold. With these constants the filter does NOT smooth; its
+# output equals the accepted measurement (gain ≈ 0.9999995), because
+#   1. R is applied twice: _R_base = I*meas_noise, then R_eff = _R_base *
+#      (meas_noise/score), i.e. meas_noise²/score = 3.6e-5 px² — and either
+#      value is far too small for PIXEL coordinates;
+#   2. _POS_VAR_FLOOR (80 px²) is applied to P_pred before the gain is
+#      computed, so K ≥ 80/(80+R) regardless of Q;
+#   3. live callers pass no scores, so the confidence-aware path is inactive.
+# What the class really does: reject spike outliers and zero a joint that has
+# been missing for more than one frame.
+# DO NOT "fix" these constants in isolation: every classifier was trained on
+# this pass-through output, and smoothing its input changed the rep count on a
+# verified clip (5 real reps counted as 6). Fix only together with a labelled
+# evaluation set and re-training. Offline measurement uses
+# offline_analysis/smoothing.py (two-pass RTS) instead.
 _PROC_NOISE_BASE: float = 3e-1    # Q diagonal base  (was 5e-3 → 60x looser)
 _MEAS_NOISE_BASE: float = 6e-3    # R diagonal base  (was 1e-2)
 
@@ -226,7 +243,12 @@ _NK = 17  # number of COCO keypoints
 
 class KalmanKeypoints:
     """
-    Vectorized Confidence-Aware Kalman Filter for 17 COCO keypoints.
+    Vectorized Kalman-structured keypoint gate for 17 COCO keypoints.
+
+    NOTE: as tuned today this is NOT a smoother. Accepted measurements pass
+    through unchanged; the effective behaviour is spike rejection plus zeroing
+    of joints missing for more than one frame. See "MEASURED BEHAVIOUR" above
+    the tuning constants before changing anything: the classifiers depend on it.
 
     State vector per keypoint: [x, y, vx, vy] (position + velocity).
     Measurement: [x, y] (position only).

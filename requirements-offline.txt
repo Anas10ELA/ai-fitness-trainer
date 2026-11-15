@@ -1,0 +1,8 @@
+# Optional stage-2 DTW dependencies, tested with the existing Python 3.10 env.
+# Install after the base environment: python -m pip install -r requirements-offline.txt
+numpy>=1.26.4,<2
+scipy>=1.11,<2
+scikit-learn>=1.4,<2
+tslearn==0.7.0
+numba==0.61.2
+llvmlite==0.44.0

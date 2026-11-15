@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
+import os
 import sys
 import threading
 import time
@@ -35,6 +37,10 @@ from utils     import (
 from dl_engine import DLEngine, EngineResult
 from rep_policy import resolve_rep_policy as _resolve_rep_policy
 from voice_coach import speak_instruction_async
+from voice_cues import build_voice_script
+from voice_scheduler import LiveVoiceCoach, SapiSpeaker
+from live_form import LiveFormCoach, LiveVerdict, draw_verdict
+from live_report import draw_panel, save_report
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +61,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--log-level",         default=cfg.log_level)
     p.add_argument("--show-tracking",     action="store_true", default=cfg.show_tracking)
     p.add_argument("--no-voice",          action="store_true",
-                   help="Disable spoken pre-exercise instructions in the desktop app")
+                   help="Disable spoken setup instructions and live cues (counts, corrections) in the desktop app")
     p.add_argument("--iou-threshold",     type=float, default=cfg.tracker_iou_threshold)
     p.add_argument("--max-lost",          type=int,   default=cfg.tracker_max_lost)
     p.add_argument("--detect-interval",   type=int,   default=cfg.detection_interval)
@@ -124,6 +130,8 @@ class _InferenceWorker:
         self._lock         = threading.Lock()
         self._evt          = threading.Event()
         self._pending      = None
+        self._pending_ts   = None   # media-clock seconds of the pending frame
+        self._result_ts    = None   # media-clock seconds of the pose in result()
         self._detected     = False
         self._track_result = None
         self._keypoints    = None
@@ -140,10 +148,18 @@ class _InferenceWorker:
         self._evt.set()
         self._thread.join(timeout=3)
 
-    def submit(self, frame: np.ndarray) -> None:
+    def submit(self, frame: np.ndarray, ts: Optional[float] = None) -> None:
         with self._lock:
-            self._pending = frame
+            self._pending    = frame
+            self._pending_ts = ts
         self._evt.set()
+
+    def result_with_ts(self) -> Tuple:
+        """result() plus the media timestamp of the frame that produced it."""
+        with self._lock:
+            kp = self._keypoints.copy() if self._keypoints is not None else None
+            sc = self._scores.copy()    if self._scores    is not None else None
+            return self._detected, self._track_result, kp, sc, self._result_ts
 
     def result(self) -> Tuple:
         with self._lock:
@@ -165,10 +181,12 @@ class _InferenceWorker:
             self._evt.clear()
             with self._lock:
                 frame, self._pending = self._pending, None
+                ts = self._pending_ts
             if frame is None:
                 continue
             detected, track_result, kp, sc = self._infer(frame)
             with self._lock:
+                self._result_ts    = ts
                 self._detected     = detected
                 self._track_result = track_result
                 self._keypoints    = kp
@@ -228,15 +246,16 @@ class _InferenceWorker:
 # ══════════════════════════════════════════════════════════════════════════════
 
 class _CounterShim:
-    __slots__ = ("_engine", "_ai_state")
+    __slots__ = ("_engine", "_ai_state", "_reps")
 
-    def __init__(self, engine: DLEngine, ai_state: str) -> None:
+    def __init__(self, engine: DLEngine, ai_state: str, reps: Optional[int] = None) -> None:
         self._engine   = engine
         self._ai_state = ai_state
+        self._reps     = reps          # validated count overrides the engine (push-ups)
 
     @property
     def reps(self) -> int:
-        return self._engine._counter.reps
+        return self._reps if self._reps is not None else self._engine._counter.reps
 
     @property
     def hold_seconds(self) -> float:
@@ -297,6 +316,10 @@ class _Session:
         self._rc_mode  = require_closed_mode
 
         self.feedback  = FeedbackEngine()
+        # Validated per-rep checks and counting (push-ups); disabled for others.
+        self.live_form = LiveFormCoach(exercise.value)
+        self.live_verdict: Optional[LiveVerdict] = None
+        self.started = time.time()
         self.temporal  = TemporalValidator()
         self.angles:   Dict[str, float] = {}
         self.form_msg: str  = ""
@@ -324,13 +347,28 @@ class _Session:
 
     @property
     def counter(self) -> _CounterShim:
-        return _CounterShim(self.engine, self.ai_state)
+        return _CounterShim(self.engine, self.ai_state,
+                            self.live_form.reps if self.live_form.enabled else None)
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
+    def save_live_report(self) -> None:
+        """Write the live session report (JSON + HTML) if any rep was counted."""
+        try:
+            folder = save_report(self.live_form, self.started)
+        except Exception:
+            log.warning('live report not saved', exc_info=True)
+            return
+        if folder is not None:
+            print(f'[Report] Live session report: {folder / "report.html"}')
+        self.started = time.time()
+
     def switch(self, new_exercise: Exercise, worker: _InferenceWorker) -> None:
+        self.save_live_report()
         self.exercise = new_exercise
         self.feedback = FeedbackEngine()
+        self.live_form = LiveFormCoach(new_exercise.value)
+        self.live_verdict = None
         self.temporal = TemporalValidator()
         self.prev_angles.clear()
         self.ai_state    = ""
@@ -349,8 +387,11 @@ class _Session:
         worker.reset_tracker()
 
     def reset_reps(self, worker: _InferenceWorker) -> None:
+        self.save_live_report()
         self.engine.reset_reps()
         self.feedback.reset()
+        self.live_form.reset()
+        self.live_verdict = None
         self.temporal.reset()
         self.prev_angles.clear()
         worker.reset_tracker()
@@ -358,7 +399,9 @@ class _Session:
     # ── Per-frame processing ──────────────────────────────────────────────────
 
     def process(self, kp: np.ndarray, sc: Optional[np.ndarray],
-                fps: DualFPSCounter) -> None:
+                fps: DualFPSCounter, now: Optional[float] = None) -> None:
+        # now: media-clock seconds of the frame behind `kp` (file replay only).
+        # None = live camera, wall clock.
         fps.tick_infer()
 
         # ── Step 4: Geometry / angles ──────────────────────────────────────────
@@ -371,7 +414,7 @@ class _Session:
 
         # ── Step 5: DL engine ──────────────────────────────────────────────────
         t5 = time.perf_counter()
-        result: EngineResult = self.engine.update(kp, infer_fps=fps.infer_fps)
+        result: EngineResult = self.engine.update(kp, infer_fps=fps.infer_fps, now=now)
         self.model_ready = result.ready
         if result.ready:
             self.ai_state = result.state_name
@@ -384,10 +427,21 @@ class _Session:
             self.form_msg, rule_blocked = self.feedback.evaluate(
                 self.exercise, self.angles, self.ai_state, kp,
                 {"active_knee": getattr(self, "_active_knee", "left")},
+                now=now,
             )
             self.rep_blocked = rule_blocked
         except Exception:
             pass
+        # Push-ups: the validated checks replace the old rules. The verdict of the
+        # last completed rep holds until the next one, and never blocks counting.
+        if self.live_form.enabled:
+            try:
+                self.live_verdict = self.live_form.observe(
+                    now if now is not None else time.monotonic(), kp, sc)
+                self.form_msg = self.live_verdict.message or 'Film side-on: form is judged after each rep'
+                self.rep_blocked = False
+            except Exception:
+                log.debug('live form check skipped', exc_info=True)
         self.profiler.add("6. FSM & Feedback", (time.perf_counter() - t6) * 1000)
 
 
@@ -484,16 +538,36 @@ def main() -> None:
 
     last_kp = last_bbox = last_sc = last_track_result = None
 
+    # Live spoken cues (counts, corrections). Always on the wall clock: speech
+    # happens in real time even when a file is replayed.
+    voice_on = cfg.voice_enabled and not args.no_voice
+    voice = LiveVoiceCoach(SapiSpeaker(cfg.voice_language) if voice_on else None, enabled=voice_on)
+
     ui_state        = "WELCOME"
     exercises_list  = [e.value for e in Exercise]
     selected_ex_idx = (exercises_list.index(args.exercise)
                        if args.exercise in exercises_list else 0)
+
+    # MEDIA-CLOCK: for a video FILE, hold timers and cooldowns must follow the
+    # video's own time, not how fast this machine decodes it. Cameras and
+    # network streams keep the wall clock (media_ts stays None).
+    file_source = os.path.isfile(str(args.source))
+    src_fps     = cap.get(cv2.CAP_PROP_FPS) if file_source else 0.0
+    if not (math.isfinite(src_fps) and src_fps > 0.0):
+        src_fps = 30.0
+    frames_read = 0
+    media_ts: Optional[float] = None
 
     try:
         while True:
             ret, frame = cap.read()
             if not ret:
                 break
+            if file_source:
+                msec = cap.get(cv2.CAP_PROP_POS_MSEC)
+                media_ts = (msec / 1000.0 if math.isfinite(msec) and msec > 0.0
+                            else frames_read / src_fps)
+                frames_read += 1
             display = frame.copy()
 
             # ── WELCOME ───────────────────────────────────────────────────────
@@ -530,8 +604,11 @@ def main() -> None:
                 elif key in [13, 10]:
                     chosen = Exercise(exercises_list[selected_ex_idx])
                     session.switch(chosen, worker)
-                    if cfg.voice_enabled and not args.no_voice:
+                    if voice_on:
                         speak_instruction_async(chosen, language=cfg.voice_language)
+                    # Stay silent until the setup instructions have finished.
+                    voice.reset(time.monotonic(), instruction_text=(
+                        build_voice_script(chosen, language=cfg.voice_language) if voice_on else ""))
                     smoother.reset()
                     last_kp = last_bbox = last_sc = last_track_result = None
                     ui_state = "WORKOUT"
@@ -539,9 +616,9 @@ def main() -> None:
             # ── WORKOUT ───────────────────────────────────────────────────────
             elif ui_state == "WORKOUT":
                 fps.tick_display()
-                worker.submit(frame)
+                worker.submit(frame, media_ts)
 
-                detected, track_result_new, kp_new, sc_new = worker.result()
+                detected, track_result_new, kp_new, sc_new, kp_ts = worker.result_with_ts()
 
                 # Tracker state from the PREVIOUS cycle (to detect rising edges).
                 prev_track_state = (last_track_result.state
@@ -575,7 +652,7 @@ def main() -> None:
                 if is_new_kp:
                     last_kp, last_sc = kp_new, sc_new
                     try:
-                        session.process(kp_new, sc_new, fps)
+                        session.process(kp_new, sc_new, fps, now=kp_ts)
                     except Exception:
                         pass
                 elif (not detected and
@@ -583,12 +660,27 @@ def main() -> None:
                        last_track_result.state == "searching")):
                     last_kp = last_bbox = last_sc = None
 
+                if voice_on:
+                    try:
+                        voice.observe(
+                            time.monotonic(),
+                            reps         = session.counter.reps,
+                            form_msg     = session.form_msg if last_kp is not None else "",
+                            rep_blocked  = session.rep_blocked,
+                            is_timed     = REGISTRY[session.exercise].is_timed,
+                            hold_seconds = session.counter.hold_seconds,
+                        )
+                    except Exception:
+                        log.debug("voice cue skipped", exc_info=True)
+
                 # ── Render CV elements ────────────────────────────────────────
                 if last_bbox and last_track_result:
                     _draw_tracked_bbox(display, last_bbox, last_track_result)
                 if last_kp is not None:
                     draw_skeleton(display, last_kp,
                                   form_bad=session.rep_blocked)
+                    if session.live_verdict is not None:
+                        draw_verdict(display, last_kp, last_sc, session.live_verdict)
 
                 # ── Top HUD ───────────────────────────────────────────────────
                 is_timed = REGISTRY[session.exercise].is_timed
@@ -603,6 +695,9 @@ def main() -> None:
                     session.counter.hold_seconds,
                     is_timed,
                 )
+
+                # ── Live report panel (push-ups) ──────────────────────────────
+                draw_panel(display, session.live_form)
 
                 # ── DL state badge ────────────────────────────────────────────
                 if session.model_ready and session.engine.is_loaded:
@@ -623,8 +718,11 @@ def main() -> None:
                     ui_state = "MENU"
                 elif key in [ord('r'), ord('R')]:
                     session.reset_reps(worker)
+                    voice.reset(time.monotonic())
 
     finally:
+        session.save_live_report()
+        voice.close()
         worker.stop()
         cap.release()
         cv2.destroyAllWindows()

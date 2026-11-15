@@ -142,6 +142,16 @@ class VoiceCoach:
             return None
         return candidate
 
+    def write_local_summary(self, text: str, audio_path: Path) -> None:
+        """Explicit offline synthesis for review text; never sends it to an API."""
+        if not isinstance(text, str) or not text.strip() or len(text) > 1200:
+            raise ValueError("Expected a short nonempty coach summary")
+        audio_path = Path(audio_path)
+        if audio_path.suffix.lower() != ".wav" or audio_path.exists():
+            raise ValueError("Choose a new WAV summary path")
+        audio_path.parent.mkdir(parents=True, exist_ok=True)
+        self._generate_windows_sapi_audio(text, audio_path)
+
     def _base_instruction(
         self,
         exercise: Exercise,

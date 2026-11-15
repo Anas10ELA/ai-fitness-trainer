@@ -27,6 +27,12 @@ IOU_MATCH_THRESHOLD: float = 0.35
 MAX_LOST_FRAMES: int = 10
 IOU_LOCK_THRESHOLD: float = 0.0
 BBOX_SMOOTH_ALPHA: float = 0.75
+# ACQUIRE-1 (2026-11-13): choose the target as the largest person seen over the first
+# ACQUIRE_FRAMES detection frames, not the largest in the first frame, as uploads do
+# (lock over the first frames). Penn Action push-ups, detector only: athlete picked
+# 177/203 (first frame) -> 181/203 (window of 8). Most remaining misses are athletes
+# lying on the floor that the person detector does not find at all.
+ACQUIRE_FRAMES: int = 8
 
 # ── State ─────────────────────────────────────────────────────────────────────
 class _TrackState(Enum):
@@ -81,7 +87,12 @@ class PersonTracker:
         iou_threshold:     float = IOU_MATCH_THRESHOLD,
         max_lost_frames:   int   = MAX_LOST_FRAMES,
         bbox_smooth_alpha: float = BBOX_SMOOTH_ALPHA,
+        acquire_frames:    int   = ACQUIRE_FRAMES,
     ) -> None:
+        self._acquire_frames = max(1, int(acquire_frames))
+        self._lost_target = False              # a re-acquisition after loss counts as an id switch
+        self._candidates: List[BBox] = []      # detections seen while searching
+        self._search_frames = 0
         self._iou_thr   = iou_threshold
         self._max_lost  = max_lost_frames
         self._alpha     = bbox_smooth_alpha
@@ -124,6 +135,7 @@ class PersonTracker:
             )
 
     def reset(self) -> None:
+        self._candidates, self._search_frames = [], 0
         self._state      = _TrackState.SEARCHING
         self._target     = None
         self._raw_target = None
@@ -169,12 +181,19 @@ class PersonTracker:
         }
 
     def _handle_searching(self, detections: List[BBox]) -> TrackResult:
-        if not detections:
+        if detections:
+            self._search_frames += 1
+            self._candidates.extend(tuple(d[:4]) for d in detections)
+        if not detections or self._search_frames < self._acquire_frames:
             return TrackResult(
                 bbox=None, person_present=False,
                 match_iou=0.0, state="searching", track_id=self._track_id,
             )
-        best = max(detections, key=_box_area)
+        chosen = max(self._candidates, key=_box_area)
+        # Lock on the current detection of that person (best overlap), else the chosen box.
+        current = max(detections, key=lambda d: _iou(chosen, d))
+        best = current if _iou(chosen, current) > 0 else chosen
+        self._candidates, self._search_frames = [], 0
         self._acquire(best)
         log.debug("PersonTracker: acquired target track_id=%d bbox=%s", self._track_id, best)
         return TrackResult(
@@ -216,22 +235,20 @@ class PersonTracker:
                 )
 
         if self._frames_lost >= self._max_lost:
+            # Lost for good: search again over a window (ACQUIRE-1), never jump straight
+            # to whoever is largest in this one frame.
+            self._state      = _TrackState.SEARCHING
+            self._target     = None
+            self._raw_target = None
+            self._frames_tracked = 0
+            self._candidates, self._search_frames = [], 0
+            self._lost_target = True
             if detections:
-                best = max(detections, key=_box_area)
-                self._acquire(best)
-                return TrackResult(
-                    bbox=self._target, person_present=True,
-                    match_iou=1.0, state="tracking", track_id=self._track_id,
-                )
-            else:
-                self._state      = _TrackState.SEARCHING
-                self._target     = None
-                self._raw_target = None
-                self._frames_tracked = 0
-                return TrackResult(
-                    bbox=None, person_present=False,
-                    match_iou=0.0, state="searching", track_id=self._track_id,
-                )
+                return self._handle_searching(detections)
+            return TrackResult(
+                bbox=None, person_present=False,
+                match_iou=0.0, state="searching", track_id=self._track_id,
+            )
 
         return TrackResult(
             bbox=self._target, person_present=True,
@@ -248,8 +265,9 @@ class PersonTracker:
         )
 
     def _acquire(self, bbox: BBox) -> None:
-        if self._target is not None:
+        if self._target is not None or self._lost_target:
             self._total_id_switches += 1
+        self._lost_target = False
         self._track_id  += 1
         self._state      = _TrackState.TRACKING
         self._target     = bbox

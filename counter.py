@@ -151,6 +151,7 @@ class RepCounter:
         ai_state:  str,
         fps:       float = 30.0,
         form_ok:   bool  = True,   # set False to block rep counting on bad form
+        now:       Optional[float] = None,   # media-clock seconds; None = wall clock
     ) -> None:
         """
         Feed one AI-predicted state string into the counter.
@@ -164,18 +165,26 @@ class RepCounter:
         form_ok : bool
             When False the rep counter still tracks sequence progress but will
             not increment reps.  Lets FeedbackEngine block a rep on bad form.
+        now : float, optional
+            MEDIA-CLOCK: timestamp of THIS frame in seconds (frame_idx / fps or
+            the capture PTS).  Pass it when replaying a file so cooldowns, the
+            idle timeout and hold_seconds follow video time instead of how fast
+            the machine decodes.  None keeps the live wall-clock behaviour.
+            Use one clock per counter; reset() before switching.
         """
-        now = time.monotonic()
+        if now is None:
+            now = time.monotonic()
+        now = float(now)
 
         # ── Idle timeout guard ────────────────────────────────────────────────
-        if self._last_update_ts > 0:
+        if self._last_update_ts is not None:
             if now - self._last_update_ts > IDLE_TIMEOUT_SECS:
                 log.debug("%s idle timeout — soft cursor reset", self.exercise.value)
                 self._cursor         = 0
                 self._dwell_count    = 0
                 self._dwell_candidate = ai_state
                 if self._is_hold:
-                    self._hold_start  = 0.0
+                    self._hold_start  = None
         self._last_update_ts = now
 
         # ── Dwell gate ────────────────────────────────────────────────────────
@@ -216,8 +225,9 @@ class RepCounter:
         All time values are in seconds.
         """
         cooldown_remaining = 0.0
-        if self._locked and self._lock_until_ts > 0:
-            cooldown_remaining = max(0.0, self._lock_until_ts - time.monotonic())
+        if self._locked and self._last_update_ts is not None:
+            # MEDIA-CLOCK: measured on the counter's own clock (last frame seen).
+            cooldown_remaining = max(0.0, self._lock_until_ts - self._last_update_ts)
 
         return {
             "exercise":           self.exercise.value,
@@ -242,10 +252,11 @@ class RepCounter:
         self._dwell_count:     int   = 0
         self._locked:          bool  = False
         self._lock_until_ts:   float = 0.0
-        self._last_update_ts:  float = 0.0
+        self._last_update_ts:  Optional[float] = None   # None = no frame yet
         self._form_ok:         bool  = True
         # Hold exercise tracking
-        self._hold_start:      float = 0.0   # monotonic ts when hold began
+        # None = no hold running. (0.0 is a VALID media-clock time, not a sentinel.)
+        self._hold_start:      Optional[float] = None
 
     # ── Rep-sequence advancement ───────────────────────────────────────────────
 
@@ -332,14 +343,14 @@ class RepCounter:
         Resets hold_start when the state breaks.
         """
         if state == self._hold_target:
-            if self._hold_start == 0.0:
+            if self._hold_start is None:
                 self._hold_start = now   # hold just started
             else:
                 self.hold_seconds = now - self._hold_start
         else:
             # Hold broken — freeze hold_seconds at last value and clear timer.
             # hold_seconds is NOT reset here so the caller can display the achieved hold.
-            self._hold_start = 0.0
+            self._hold_start = None
 
 
 # ── Module-level convenience factory ──────────────────────────────────────────

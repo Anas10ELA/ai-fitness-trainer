@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motion Review | Video coaching</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">MOTION<span>REVIEW</span></a>
+    <div class="workspace">LOCAL WORKSPACE <span class="dot"></span></div>
+    <button id="new-review" class="primary" type="button">New review</button>
+    <h2 class="eyebrow">Recent reviews</h2>
+    <nav id="history" aria-label="Recent reviews"><p class="muted small">No reviews yet</p></nav>
+    <div class="sidebar-bottom">Private on this device<br><span class="muted">Experimental release · Pull-ups · Push-ups · Squats</span></div>
+  </aside>
+  <main>
+    <header class="topbar"><span>Video coaching</span><span class="badge">Local prototype</span></header>
+    <div id="notice" class="notice" role="alert" hidden></div>
+    <p id="boot-note" class="notice" role="status">Upload controls are loading. If this message stays visible, refresh this page or open it in Edge or Chrome.</p>
+    <section id="upload-view">
+      <div class="page-heading"><p class="eyebrow">POST-WORKOUT</p><h1>New video review</h1></div>
+      <form id="upload-form" novalidate>
+        <div class="form-grid">
+          <div class="upload-main">
+            <div id="dropzone" class="dropzone">
+              <span class="upload-mark" aria-hidden="true">↑</span>
+              <label for="video-file"><strong id="file-title">Choose a workout video</strong></label>
+              <span id="file-detail" class="muted">MP4 or MOV · 128 MB maximum · 2 minutes maximum</span>
+              <input id="video-file" type="file" accept=".mp4,.mov,video/mp4,video/quicktime" aria-describedby="file-detail file-status">
+              <span id="file-status" class="small" role="status" aria-live="polite">No video selected</span>
+            </div>
+            <video id="source-preview" controls playsinline muted hidden></video>
+            <p id="preview-note" class="small muted" hidden>Preview unavailable for this format.</p>
+          </div>
+          <div class="upload-settings">
+            <label for="exercise">Exercise</label>
+            <select id="exercise"><option value="pullup">Pull-up</option><option value="pushup">Push-up</option><option value="squat">Squat</option></select>
+            <label for="rotation">Video orientation</label>
+            <select id="rotation"><option value="auto">From video metadata</option><option value="0">No rotation</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° counterclockwise</option></select>
+            <label for="reference">Reference clip</label>
+            <select id="reference" aria-describedby="reference-note"><option value="">None · timing and measurements only</option></select>
+            <p id="reference-note" class="small muted">Checking for reviewed references…</p>
+            <div class="scope"><h2>Review scope</h2><dl><dt>Movement phases &amp; count</dt><dd>Available</dd><dt>Set start &amp; end</dt><dd>Experimental</dd><dt>Reference differences</dt><dd>With a reference clip</dd><dt>Per-rep form score</dt><dd>Not yet assessed</dd></dl></div>
+            <button id="submit-review" class="primary" type="submit" disabled>Review video</button>
+            <p id="capture-tip" class="small muted">Single athlete. Stationary camera. Full body and bar visible.</p>
+            <p class="small muted">Files stay in the local workspace and are not added to training data.</p>
+          </div>
+        </div>
+      </form>
+    </section>
+    <section id="review-view" hidden>
+      <div class="page-heading result-heading"><div><p id="review-eyebrow" class="eyebrow">PULL-UP REVIEW</p><h1 id="review-name">Review</h1></div><button id="delete-review" class="quiet danger" type="button">Delete review</button></div>
+      <section id="processing" class="processing" aria-live="polite">
+        <div class="progress-heading"><h2 id="stage-name">Uploading video</h2><span id="progress-label">0%</span></div>
+        <progress id="progress" max="100" value="0"></progress>
+        <ol id="stages"><li>Prepare</li><li>Track</li><li>Analyse</li><li>Render</li><li>Summarise</li></ol>
+      </section>
+      <section id="result" hidden>
+        <div class="metrics"><div><span>Completed cycles</span><strong id="cycle-count">—</strong></div><div><span>Average cycle</span><strong id="average-cycle">—</strong></div><div><span>Visible arm · tracked samples</span><strong id="coverage">—</strong></div></div>
+        <div class="result-grid">
+          <section class="playback"><video id="review-video" controls playsinline preload="metadata"></video><div class="media-footer"><span id="media-note">Phase colours ≠ form quality</span><a id="download-video" download="motion-review.mp4">Download video</a></div></section>
+          <section class="coach"><p class="eyebrow">SESSION ASSESSMENT</p><h2 id="assessment-status">Timing assessed</h2><p id="coach-script"></p><div id="quality-note" class="quality-note"><strong id="quality-title">Form quality: not assessed</strong><p id="quality-detail">Movement timing does not establish correct technique or injury risk.</p><ul id="quality-issues" class="quality-issues" hidden></ul><p id="quality-evidence" class="small muted" hidden></p></div><p id="reference-status" class="small muted"></p><a id="download-report" download="review-report.json">Download report</a></section>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Review details"><button role="tab" aria-selected="true" aria-controls="tab-repetitions" data-tab="repetitions" type="button">Repetitions</button><button role="tab" aria-selected="false" aria-controls="tab-session" data-tab="session" type="button">Set events</button><button role="tab" aria-selected="false" aria-controls="tab-notes" data-tab="notes" type="button">Review notes</button></div>
+        <section id="tab-repetitions" role="tabpanel"><div class="table-wrap"><table><thead><tr><th>Cycle</th><th>Start</th><th id="phase-1">Ascent</th><th id="phase-2">Top interval</th><th id="phase-3">Descent</th><th>Duration</th><th>Form</th><th>Measurements</th></tr></thead><tbody id="reps-body"></tbody></table></div><p id="no-reps" class="empty" hidden>No complete cycles confirmed. This is not proof that no repetitions were performed.</p>
+          <section id="rep-detail" class="rep-detail" aria-live="polite" hidden>
+            <h3 id="rep-detail-title"></h3><p id="rep-observation"></p>
+            <dl><div><dt>Elbow angle (2D, P5-P95)</dt><dd id="rep-angle"></dd></div><div><dt>Visible arm coverage</dt><dd id="rep-visibility"></dd></div><div><dt>Duration vs. set median</dt><dd id="rep-tempo"></dd></div><div><dt id="rep-pull-label">Pull height (shoulders toward hands)</dt><dd id="rep-pull"></dd></div><div><dt id="rep-top-label">Shoulders below hands · top / hang</dt><dd id="rep-top"></dd></div><div><dt id="rep-sway-label">Hip sway (image plane)</dt><dd id="rep-sway"></dd></div><div><dt id="rep-arms-label">Elbow at top · left / right</dt><dd id="rep-arms"></dd></div></dl>
+            <p id="rep-reason" class="small muted"></p>
+            <div id="rep-form" class="rep-form" hidden>
+              <h4 id="rep-form-title"></h4>
+              <ul id="rep-form-checks" class="form-checks"></ul>
+            </div>
+            <div id="rep-reference" class="rep-reference" hidden>
+              <h4 id="rep-reference-title"></h4>
+              <div class="table-wrap"><table><thead><tr><th>Phase</th><th>Elbow</th><th>Shoulder</th><th>Hip</th><th>Duration · you / reference</th></tr></thead><tbody id="rep-reference-body"></tbody></table></div>
+              <p id="rep-reference-note" class="small muted"></p>
+            </div>
+            <p class="small muted">Image-plane measurements, not a form score. The set median is not an ideal tempo or a fatigue diagnosis.</p>
+          </section>
+        </section>
+        <section id="tab-session" role="tabpanel" hidden><ul id="event-list" class="events"></ul></section>
+        <section id="tab-notes" role="tabpanel" hidden><ul id="warning-list" class="warnings"></ul><p id="uncounted" class="small muted"></p></section>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

@@ -54,6 +54,8 @@ _L_KNEE     = 13; _R_KNEE     = 14
 _L_ANKLE    = 15; _R_ANKLE    = 16
 
 MAX_JUMP_DEG = 35.0
+# Consecutive out-of-range frames treated as a glitch before the new value wins.
+MAX_SPIKE_FRAMES = 2
 
 # Expected keypoint array shape
 _EXPECTED_SHAPE = (17, 2)
@@ -149,8 +151,23 @@ def _guarded(name: str, angle: float, prev_angles: Dict[str, float]) -> float:
     prev = prev_angles.get(name, angle)
     if angle == 0.0:
         return 0.0
+    cand_key, run_key = "__cand__" + name, "__run__" + name
     if abs(angle - prev) > MAX_JUMP_DEG:
-        return prev
+        # SPIKE-GUARD-FIX: a jump is held back only while it could still be a
+        # glitch. If the new value keeps repeating (consecutive rejected frames
+        # that agree with each other) it is the real pose — e.g. the athlete
+        # moved during a short occlusion — and must be accepted. Previously
+        # `prev` was never updated here, so the angle stayed frozen at the stale
+        # value until the movement happened to return near it.
+        cand = prev_angles.get(cand_key)
+        run = prev_angles.get(run_key, 0.0) + 1.0 if (
+            cand is not None and abs(angle - cand) <= MAX_JUMP_DEG) else 1.0
+        prev_angles[cand_key] = angle
+        if run <= MAX_SPIKE_FRAMES:
+            prev_angles[run_key] = run
+            return prev
+    prev_angles.pop(cand_key, None)
+    prev_angles.pop(run_key, None)
     prev_angles[name] = angle
     return angle
 
@@ -233,6 +250,7 @@ def get_joint_angles(
                            _R_SHOULDER, _R_HIP, _R_KNEE)
         angles["Left Elbow"]  = le; angles["Right Elbow"] = re
         angles["Left Hip"]    = lh; angles["Right Hip"]   = rh
+        angles["Body Align"]  = _pushup_body_alignment(kp)
 
     # ── JUMPING JACK ──────────────────────────────────────────────────────────
     elif exercise == Exercise.JUMPING_JACK:
@@ -337,6 +355,40 @@ def get_joint_angles(
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Shared helpers
 # ═══════════════════════════════════════════════════════════════════════════════
+
+def _pushup_body_alignment(kp: np.ndarray) -> float:
+    """Signed 2D shoulder-hip-ankle alignment, only for side-like projections.
+
+    Image-down hip displacement gives <180 (sag); image-up gives >180 (pike).
+    Requires an approximately level camera; this is not a 3D posture assessment.
+    """
+    candidates = []
+    for indices in ((_L_SHOULDER, _L_HIP, _L_KNEE, _L_ANKLE),
+                    (_R_SHOULDER, _R_HIP, _R_KNEE, _R_ANKLE)):
+        points = kp[list(indices)]
+        if not np.isfinite(points).all() or np.any(np.all(points == 0, axis=1)):
+            continue
+        shoulder, hip, knee, ankle = points.astype(np.float64)
+        # Knee-supported variants need a different support line, not this rule.
+        if calculate_angle(tuple(hip), tuple(knee), tuple(ankle)) < 150:
+            continue
+        axis = ankle - shoulder
+        length = np.linalg.norm(axis)
+        if length < 1e-6 or abs(axis[0]) / length < .8:
+            continue
+        projection = float(np.dot(hip - shoulder, axis) / (length * length))
+        if not .1 < projection < .9:
+            continue
+        unsigned = calculate_angle(tuple(shoulder), tuple(hip), tuple(ankle))
+        if unsigned <= 0:
+            continue
+        offset = hip[1] - shoulder[1] - (hip[0] - shoulder[0]) * axis[1] / axis[0]
+        candidates.append(unsigned if offset >= 0 else 360.0 - unsigned)
+    # Opposing side estimates indicate ambiguous projection or unreliable pose.
+    if not candidates or max(candidates) - min(candidates) > 30:
+        return 0.0
+    return float(np.mean(candidates))
+
 
 def _back_angle(kp: np.ndarray) -> float:
     """

@@ -479,13 +479,34 @@ class _RepCounterFSM:
         return max(1, int(round(self._away_min_sec * self._fps)))
 
     # ── public ───────────────────────────────────────────────────────────────
-    def update(self, state: str, fps: Optional[float] = None) -> None:
+    def update(self, state: str, fps: Optional[float] = None,
+               now: Optional[float] = None) -> None:
         # Adopt the live inference fps (when valid) so the seconds-based
         # thresholds convert to the right frame counts for this hardware.
         if fps is not None and fps > 0.0:
             self._fps = float(fps)
+        # MEDIA-CLOCK: `now` is this frame's timestamp in seconds. None keeps the
+        # wall clock (live camera). File replay must pass frame time, otherwise
+        # hold_seconds measures decoding speed instead of the athlete's hold.
+        if now is not None:
+            now = float(now)
+            # On a media clock the seconds->frames conversion must use the
+            # cadence of the frames actually fed (media seconds between them),
+            # not the wall-clock inference rate, which differs whenever replay
+            # is faster or slower than real time.
+            if self._external_clock and self._last_now is not None:
+                dt = now - self._last_now
+                if dt > 1e-6:
+                    rate = min(240.0, max(1.0, 1.0 / dt))
+                    self._media_fps = (rate if self._media_fps is None
+                                       else 0.8 * self._media_fps + 0.2 * rate)
+            if self._media_fps is not None:
+                self._fps = self._media_fps      # overrides the wall-clock fps argument
+            self._external_clock, self._last_now = True, now
+        else:
+            self._external_clock, self._last_now = False, time.monotonic()
         if self._is_timed:
-            self._update_hold(state)
+            self._update_hold(state, self._last_now)
             return
         if self._open is None:          # no anchors → cannot count
             return
@@ -510,12 +531,20 @@ class _RepCounterFSM:
             # instead of zeroing it — bank any in-progress hold into the
             # accumulator, then stop the clock so the gap itself isn't counted.
             # reps and hold_seconds are preserved.
-            if self._hold_start != 0.0:
-                self._hold_accum += time.monotonic() - self._hold_start
-            self._hold_start = 0.0
+            if self._hold_start is not None:
+                # On a media clock the gap ends at the last frame we saw; on the
+                # wall clock keep the original "until now" behaviour.
+                end = (self._last_now if self._external_clock and self._last_now is not None
+                       else time.monotonic())
+                self._hold_accum += max(0.0, end - self._hold_start)
+            self._hold_start = None
         else:
-            self._hold_start = 0.0
+            # None = no hold running (0.0 is a valid media-clock timestamp).
+            self._hold_start: Optional[float] = None
             self._hold_accum = 0.0
+            self._last_now: Optional[float] = None
+            self._external_clock = False
+            self._media_fps: Optional[float] = None
 
     def _zone_of(self, state: str) -> int:
         if state == self._open:
@@ -566,18 +595,17 @@ class _RepCounterFSM:
                 self._saw_closed = False
                 self._away_len   = 0
 
-    def _update_hold(self, state: str) -> None:
+    def _update_hold(self, state: str, now: float) -> None:
         """Cumulative hold timer (unchanged from v3.1): accumulates across brief
         flickers so a single misclassified frame doesn't reset the user's timer."""
-        now = time.monotonic()
         if state == self._hold_tgt:
-            if self._hold_start == 0.0:
+            if self._hold_start is None:
                 self._hold_start = now
             self.hold_seconds = self._hold_accum + (now - self._hold_start)
         else:
-            if self._hold_start != 0.0:
+            if self._hold_start is not None:
                 self._hold_accum += now - self._hold_start
-                self._hold_start  = 0.0
+                self._hold_start  = None
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -656,7 +684,8 @@ class DLEngine:
     # ── Public API ─────────────────────────────────────────────────────────────
 
     def update(self, keypoints: np.ndarray,
-               infer_fps: Optional[float] = None) -> EngineResult:
+               infer_fps: Optional[float] = None,
+               now: Optional[float] = None) -> EngineResult:
         if self._model is None:
             return _NOT_READY
         if keypoints is None:
@@ -691,7 +720,7 @@ class DLEngine:
         smoothed_state = self._model.state_names[smooth_idx]
         # Pass the live cadence so the FSM's seconds-based thresholds convert to
         # the correct frame counts for this machine.
-        self._counter.update(smoothed_state, fps=infer_fps)
+        self._counter.update(smoothed_state, fps=infer_fps, now=now)
 
         return EngineResult(
             ready=True, state_name=smoothed_state, confidence=confidence,

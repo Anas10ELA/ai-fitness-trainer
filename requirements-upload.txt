@@ -1,0 +1,3 @@
+# Install into the existing project environment, without upgrading ML packages.
+imageio-ffmpeg==0.8.1
+httpx>=0.28,<1

@@ -110,9 +110,13 @@ class PoseEstimator:
     # with EXTRA padding on the bottom where the feet are most often clipped.
     # Over-padding is safe: RTMPose returns keypoints in absolute frame
     # coordinates regardless of crop size.
-    _PAD_RATIO_X:      float = 0.25   # ±25% width   (was 0.15 symmetric)
-    _PAD_RATIO_TOP:    float = 0.20   # +20% above head
-    _PAD_RATIO_BOTTOM: float = 0.35   # +35% below feet  (the key fix)
+    # POSEFIX-1 is OFF since 2026-11-13. It never took effect before POSEFIX-3 (the box was
+    # ignored), and once the box was honoured it hurt: the model already pads the box 1.25x,
+    # so the arm became small in the crop. Penn Action push-ups, lock + per-frame box:
+    # median elbow error 11.4 deg with this padding, 8.5 deg without it.
+    _PAD_RATIO_X:      float = 0.0
+    _PAD_RATIO_TOP:    float = 0.0
+    _PAD_RATIO_BOTTOM: float = 0.0
 
     def __init__(
         self,
@@ -248,25 +252,26 @@ class PoseEstimator:
     def _estimate_mmpose_with_scores(
         self, frame: np.ndarray, bbox: BBox
     ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        # POSEFIX-3 (2026-11-13): run the pose model on OUR box. MMPoseInferencer
+        # (mmpose 1.3.2, pose2d_inferencer.py line 159) resets the bboxes argument
+        # and runs its own person detector on the whole frame, so the person lock
+        # was silently ignored: with a bystander in view the first detected person
+        # was returned (Penn Action push-ups: 41 of 187 clips followed a bystander).
+        from mmpose.apis import inference_topdown  # type: ignore
         x1, y1, x2, y2 = bbox
         try:
-            result_gen = self._inferencer(
-                frame, bboxes=[[x1, y1, x2, y2]],
-                return_datasamples=False, show=False,
-            )
-            results = next(result_gen)
-        except (StopIteration, Exception):
+            samples = inference_topdown(self._inferencer.inferencer.model, frame,
+                                        bboxes=np.array([[x1, y1, x2, y2]], dtype=np.float32),
+                                        bbox_format='xyxy')
+        except Exception:
             return None
-
-        if not results or not results.get("predictions"):
+        if not samples:
             return None
-        preds = results["predictions"][0]
-        if not preds:
+        instances = samples[0].pred_instances
+        if len(instances.keypoints) == 0:
             return None
-
-        pred         = preds[0]
-        keypoints_xy = np.array(pred["keypoints"],       dtype=np.float32)
-        scores       = np.array(pred["keypoint_scores"], dtype=np.float32)
+        keypoints_xy = np.array(instances.keypoints[0],       dtype=np.float32)
+        scores       = np.array(instances.keypoint_scores[0], dtype=np.float32)
         # POSEFIX-2: only zero genuinely missing points (below the lowered 0.15
         # threshold), so feet/ankles at 0.15-0.3 confidence now survive.
         keypoints_xy[scores < self.score_threshold] = 0.0

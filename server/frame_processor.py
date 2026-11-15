@@ -210,6 +210,17 @@ class FrameProcessor:
         except Exception:
             fb_msg, rep_blocked = "", False
 
+        # Push-ups: validated per-rep checks and counting replace the old rules.
+        live_form = getattr(session, 'live_form', None)
+        if live_form is not None and live_form.enabled:
+            try:
+                verdict = live_form.observe(time.monotonic(), kp, scores)
+                fb_msg = verdict.message or 'Film side-on: form is judged after each rep'
+                rep_blocked = bool(verdict.issues)
+                session.reps = live_form.reps
+            except Exception:
+                log.warning('FrameProcessor: live form check failed:\n%s', traceback.format_exc())
+
         session.last_feedback = fb_msg
         session.rep_blocked   = rep_blocked
         fb_ms = (time.perf_counter() - t0) * 1000

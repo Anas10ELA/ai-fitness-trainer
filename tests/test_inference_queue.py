@@ -234,23 +234,25 @@ class TestBackpressure:
         try:
             sid = "backpressure-test"
             q.register_session(sid)
-            # Fill the queue
-            fill_tasks = []
+            # Capacity is one frame in the thread pool plus MAX_QUEUE_PER_SESSION
+            # waiting. Send the first, let the dispatcher take it, then fill.
+            fill_tasks = [asyncio.create_task(q.submit(_make_work(session_id=sid)))]
+            await asyncio.sleep(0.05)
+            assert q.queue_depth()[sid] == 0, "first frame should be in flight"
             for _ in range(MAX_QUEUE_PER_SESSION):
-                w = _make_work(session_id=sid)
-                fill_tasks.append(asyncio.create_task(q.submit(w)))
+                fill_tasks.append(asyncio.create_task(q.submit(_make_work(session_id=sid))))
+            await asyncio.sleep(0.05)
+            # Frames of one session never run in parallel, so the rest wait.
+            assert q.queue_depth()[sid] == MAX_QUEUE_PER_SESSION
+            assert proc._call_count[0] == 1
 
-            await asyncio.sleep(0.02)  # let dispatcher drain one item
-
-            # The next submit should raise
-            extra = _make_work(session_id=sid)
+            # The next submit must raise through the PUBLIC API, at once.
             t0 = time.perf_counter()
             with pytest.raises(QueueFullError):
-                q._session_queues[sid].put_nowait(extra)
-                # Or test via the public API:
-                # await q.submit(extra) — but queue may have drained by then
+                await q.submit(_make_work(session_id=sid))
             elapsed = (time.perf_counter() - t0) * 1000
             assert elapsed < 50, "QueueFullError should be instant, not block"
+            assert q.metrics.total_dropped == 1
 
             # Cleanup tasks
             for t in fill_tasks:
@@ -343,10 +345,12 @@ class TestMultiSessionConcurrency:
             q.register_session(fast_sid)
             q.register_session(slow_sid)
 
-            # Fast session sends many frames; slow sends one
+            # Fast session sends a burst within its queue capacity; slow sends
+            # one. (A burst above capacity is rejected by design: see
+            # TestBackpressure.)
             fast_tasks = [
                 asyncio.create_task(q.submit(_make_work(session_id=fast_sid)))
-                for _ in range(6)
+                for _ in range(MAX_QUEUE_PER_SESSION)
             ]
             slow_task = asyncio.create_task(q.submit(_make_work(session_id=slow_sid)))
 
@@ -390,12 +394,15 @@ class TestMultiSessionConcurrency:
             good_task  = asyncio.create_task(q.submit(_make_work(session_id=good_sid)))
             error_task = asyncio.create_task(q.submit(_make_work(session_id=error_sid)))
 
-            good_result  = await asyncio.wait_for(good_task,  timeout=5.0)
-            error_result = await asyncio.wait_for(error_task, timeout=5.0)
+            # A processor exception is delivered to ITS caller only (the
+            # WebSocket handler turns it into an error message).
+            good_result, error_result = await asyncio.wait_for(
+                asyncio.gather(good_task, error_task, return_exceptions=True), timeout=5.0)
 
-            assert good_result is not None, "Good session must get a result"
-            assert isinstance(error_result, Exception) or error_result is not None, \
-                "Error session result should resolve (as exception or error output)"
+            assert good_result is not None and not isinstance(good_result, Exception), \
+                "Good session must get a result"
+            assert isinstance(error_result, RuntimeError), \
+                "Error session must receive its own exception, not hang"
         finally:
             await q.stop()
 
@@ -458,9 +465,14 @@ class TestEdgeCases:
         await q.start()
         try:
             work = _make_work()
-            result = await asyncio.wait_for(q.submit(work), timeout=5.0)
-            # Should resolve to something (error output from FrameProcessor's own guard)
-            assert result is not None
+            # The real FrameProcessor guards its own errors; if one still
+            # escapes, the caller gets it promptly instead of waiting forever.
+            with pytest.raises(RuntimeError, match="boom"):
+                await asyncio.wait_for(q.submit(work), timeout=5.0)
+            # ...and the session is released, so its next frame is still served.
+            proc.process.side_effect = lambda *a, **k: _make_output(work.session_id)
+            again = _make_work(session_id=work.session_id)
+            assert await asyncio.wait_for(q.submit(again), timeout=5.0) is not None
         finally:
             await q.stop()
 
@@ -519,8 +531,12 @@ class TestStress:
 
     @pytest.mark.asyncio
     async def test_high_throughput_single_session(self):
-        """Single session should sustain >50 frames/s with 1ms processing."""
-        proc = _make_processor(delay=0.001)
+        """Queue overhead alone must allow far more than 50 frames/s per session.
+
+        The fake processor does not sleep: time.sleep(0.001) lasts ~15 ms on
+        Windows and would measure the timer, not the queue.
+        """
+        proc = _make_processor()
         q = InferenceQueue(proc)
         await q.start()
         try:
@@ -528,19 +544,17 @@ class TestStress:
             q.register_session(sid)
             N = 50
             t0 = time.perf_counter()
-            tasks = []
+            # Paced like the WebSocket handler: send a frame, await its result.
+            # (An unpaced flood is rejected by design: see TestBackpressure.)
+            successes = 0
             for _ in range(N):
-                tasks.append(asyncio.create_task(q.submit(_make_work(session_id=sid))))
-                await asyncio.sleep(0)  # give dispatcher a chance
-
-            results = await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True),
-                timeout=15.0,
-            )
+                result = await asyncio.wait_for(q.submit(_make_work(session_id=sid)), timeout=5.0)
+                successes += result is not None
             elapsed = time.perf_counter() - t0
-            successes = sum(1 for r in results if not isinstance(r, Exception))
             fps = successes / elapsed
-            assert successes >= N * 0.8, f"Only {successes}/{N} frames processed"
+            assert successes == N, f"Only {successes}/{N} frames processed"
+            assert fps > 50, f"Only {fps:.1f} frames/s"
+            assert q.metrics.total_dropped == 0
             print(f"\n  Throughput (1 session): {fps:.1f} frames/s")
         finally:
             await q.stop()
@@ -679,3 +693,49 @@ class TestRaceConditions:
 
         # Each future ID should appear exactly once
         assert len(resolved) == len(set(resolved)), "Some futures were resolved more than once"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  Per-session ordering (a Session is stateful)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestPerSessionOrdering:
+
+    @pytest.mark.asyncio
+    async def test_one_session_is_serial_and_ordered_while_sessions_run_in_parallel(self):
+        import threading
+        lock = threading.Lock()
+        active, peak_same, peak_total, order = {}, [0], [0], []
+
+        def _process(frame_b64, session, requested_exercise=None):
+            sid = session.session_id
+            with lock:
+                active[sid] = active.get(sid, 0) + 1
+                peak_same[0] = max(peak_same[0], active[sid])
+                peak_total[0] = max(peak_total[0], sum(active.values()))
+                order.append((sid, frame_b64))
+            time.sleep(0.03)
+            with lock:
+                active[sid] -= 1
+            return _make_output(sid)
+
+        proc = MagicMock()
+        proc.process.side_effect = _process
+        q = InferenceQueue(proc)
+        await q.start()
+        try:
+            tasks = []
+            for sid in ("a", "b"):
+                q.register_session(sid)
+                session = _make_session(sid)
+                for n in range(MAX_QUEUE_PER_SESSION):
+                    work = WorkItem(session_id=sid, frame_b64=str(n), session=session, requested_exercise=None)
+                    tasks.append(asyncio.create_task(q.submit(work)))
+            await asyncio.wait_for(asyncio.gather(*tasks), timeout=10.0)
+            assert peak_same[0] == 1, "Two frames of one session ran at the same time"
+            assert peak_total[0] >= 2, "Different sessions should overlap"
+            for sid in ("a", "b"):
+                assert [f for s, f in order if s == sid] == [str(n) for n in range(MAX_QUEUE_PER_SESSION)]
+            assert not q._busy
+        finally:
+            await q.stop()

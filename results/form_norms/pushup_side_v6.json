@@ -1,0 +1,105 @@
+{
+  "version": "pushup_form_norms_v1",
+  "exercise": "pushup",
+  "view": "side",
+  "policy": {
+    "min_pose_score": 0.3,
+    "min_visible": 0.8,
+    "min_samples": 5,
+    "threshold": 2.0,
+    "floor_degrees": 4.0,
+    "floor_fraction": 0.015,
+    "max_shoulder_ratio": 0.39,
+    "min_body_horizontal": 0.5,
+    "clip_flag_share": 0.5
+  },
+  "checks": {
+    "depth": {
+      "status": "measured",
+      "unit": "degrees",
+      "error_direction": "high",
+      "median": 100.51073676081626,
+      "sigma": 12.207868031503667,
+      "floor_applied": false,
+      "p05": 41.326307503753206,
+      "p95": 114.15022229160222,
+      "reps": 46,
+      "subjects": 3
+    },
+    "lockout": {
+      "status": "measured",
+      "unit": "degrees",
+      "error_direction": "low",
+      "median": 152.07720860426662,
+      "sigma": 4.93727355896306,
+      "floor_applied": false,
+      "p05": 144.8919596310688,
+      "p95": 156.69899880067467,
+      "reps": 46,
+      "subjects": 3
+    },
+    "hip_sag": {
+      "status": "measured",
+      "unit": "body_length",
+      "error_direction": "high",
+      "median": 0.006593267945300606,
+      "sigma": 0.01668654421828555,
+      "floor_applied": false,
+      "p05": -0.02359767045464419,
+      "p95": 0.028353760693584446,
+      "reps": 43,
+      "subjects": 3
+    },
+    "hip_pike": {
+      "status": "measured",
+      "unit": "body_length",
+      "error_direction": "high",
+      "median": 0.024781685906287817,
+      "sigma": 0.015,
+      "floor_applied": true,
+      "p05": 0.0016592934288939363,
+      "p95": 0.08066792893332697,
+      "reps": 43,
+      "subjects": 3
+    }
+  },
+  "provenance": {
+    "dataset": "Mendeley Data kgbb3yn47p v3 (CC BY 4.0)",
+    "landing": "https://doi.org/10.17632/kgbb3yn47p.3",
+    "clips": [
+      "mv_subject_005_push_up_good_side",
+      "mv_subject_006_push_up_good_side",
+      "mv_subject_012_push_up_good_side",
+      "mv_subject_018_push_up_good_side"
+    ],
+    "subjects": [
+      "mv:005",
+      "mv:012",
+      "mv:018"
+    ],
+    "pose_conditions": "upload pipeline: ffmpeg 15 fps, 960 px, YOLO + RTMPose, RTS"
+  },
+  "interpretation": "range_of_correct_form_reps_in_one_public_dataset_not_a_medical_standard",
+  "evaluation": {
+    "file": "pushup_side_v6_evaluation.json",
+    "protocol": "leave_one_subject_out_clip_level",
+    "clips": 10,
+    "undecided": 3,
+    "confusion": {
+      "bad_flagged": 3,
+      "bad_passed": 0,
+      "good_passed": 3,
+      "good_flagged": 1
+    },
+    "sensitivity": 1.0,
+    "specificity": 0.75,
+    "balanced_accuracy": 0.875,
+    "auc_fail_share": 0.8333333333333334,
+    "caveats": [
+      "Clip-level labels from the dataset; which error a bad clip has is not labelled",
+      "10 clips from about 9 people: an interval on these numbers is wide",
+      "Single dataset, single recording setup; not validated on other cameras or people"
+    ]
+  },
+  "implementation_sha256": "c672b802d5381531595b7c6f30659c1e7bef1963f838d74d0a1a231cca9ea0d2"
+}

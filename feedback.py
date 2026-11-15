@@ -40,6 +40,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from angles import detect_view_angle
 from exercises import Exercise, REGISTRY
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,21 @@ PERSIST_FRAMES: Dict[Priority, int] = {
 
 # AI states considered "active exercise" (not at rest between reps)
 ACTIVE_STATES = frozenset({"down", "up", "plank", "jump", "extended", "flexed"})
+
+# Scope aliases by exercise: both checkpoint vocabularies use the "pu_" prefix.
+# Merged ascent/rest states cannot establish terminal lockout on their own.
+_UPPER_BODY_PHASES = {
+    Exercise.PUSHUP: {
+        "pu_up": "rising", "pu_plank": "up", "pu_ascending": "rising",
+        "pu_descending": "descending", "pu_bottom": "down",
+        "up": "up", "down": "down", "plank": "plank",
+    },
+    Exercise.PULLUP: {
+        "pu_down": "lowering", "pu_hanging": "neutral", "pu_lowering": "lowering",
+        "pu_pulling": "pulling", "pu_top": "up",
+        "neutral": "neutral", "up": "up",
+    },
+}
 
 
 # ── Internal types ────────────────────────────────────────────────────────────
@@ -129,6 +145,7 @@ class FeedbackEngine:
         self._issue_streak:  Dict[str, int]   = {}
         self._active_msg:    str  = ""
         self._active_blocks: bool = False
+        self._now:           float = 0.0   # clock value of the frame being evaluated
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
@@ -139,9 +156,14 @@ class FeedbackEngine:
         ai_state:  str,                 # HYBRID-1: AI state string, not FSM-derived
         keypoints: Optional[np.ndarray],
         extra:     Optional[Dict] = None,
+        now:       Optional[float] = None,
     ) -> Tuple[str, bool]:
         """
         Evaluate form for the current frame.
+
+        now : media-clock seconds of this frame (frame_idx / fps or capture PTS).
+              Pass it when replaying a file so message cooldowns follow video
+              time; None keeps the live wall clock. Use one clock per engine.
 
         Parameters
         ----------
@@ -155,6 +177,7 @@ class FeedbackEngine:
         -------
         (message, blocks_rep)
         """
+        self._now = time.time() if now is None else float(now)
         # CRASH-FIX-4: top-level guard
         try:
             return self._evaluate_inner(
@@ -175,6 +198,17 @@ class FeedbackEngine:
         keypoints: Optional[np.ndarray],
         extra:     Dict,
     ) -> Tuple[str, bool]:
+        if exercise in _UPPER_BODY_PHASES:
+            ai_state = _UPPER_BODY_PHASES[exercise].get(ai_state, "")
+            elbow_visible = any(math.isfinite(angles.get(k, 0.0)) and 0 < angles.get(k, 0.0) <= 180
+                                for k in ("Left Elbow", "Right Elbow"))
+            body = angles.get("Body Align", 0.0)
+            body_visible = exercise == Exercise.PUSHUP and math.isfinite(body) and 0 < body < 360
+            if not ai_state or not (elbow_visible or body_visible):
+                self._issue_streak.clear()
+                self._active_msg = "Form not assessed: phase or joints unavailable"
+                self._active_blocks = False
+                return self._active_msg, False
         all_issues  = self._check(exercise, angles, ai_state, keypoints, extra)
         active_msgs = {i.message for i in all_issues if i.message}
 
@@ -193,15 +227,16 @@ class FeedbackEngine:
         ]
 
         if not persistent:
-            self._active_msg    = "✓ Good form"
+            self._active_msg    = ("No issue detected in visible joints" if exercise in _UPPER_BODY_PHASES
+                                   else "✓ Good form")
             self._active_blocks = False
-            return "✓ Good form", False
+            return self._active_msg, False
 
         persistent.sort(key=lambda i: i.priority.value)
 
         for issue in persistent:
             if self._can_show(issue.message, issue.priority):
-                self._last_shown[issue.message] = time.time()
+                self._last_shown[issue.message] = self._now
                 self._active_msg    = issue.message
                 self._active_blocks = issue.blocks_rep
                 return issue.message, issue.blocks_rep
@@ -260,7 +295,9 @@ class FeedbackEngine:
 
     def _can_show(self, msg: str, priority: Priority) -> bool:
         cooldown = _COOLDOWN[priority] * self._scale
-        return time.time() - self._last_shown.get(msg, 0.0) >= cooldown
+        # -inf, not 0.0: a media clock starts near zero, and a never-shown
+        # message must not look like it was shown at t=0.
+        return self._now - self._last_shown.get(msg, -math.inf) >= cooldown
 
     def _all_possible_messages(self, exercise: Exercise) -> List[str]:
         """Return every feedback string registered for this exercise."""
@@ -309,20 +346,15 @@ class FeedbackEngine:
                 if hip > 0 and hip > cfg.get("hip_max", 120.0):
                     m = _msg(msgs, "not_deep")
                     if m: issues.append(_Issue(m, Priority.WARNING))
-                # Knee valgus (knees caving in)
-                if kp is not None and kp.shape == (17, 2):
-                    try:
-                        kl_x = float(kp[13, 0]); kr_x = float(kp[14, 0])
-                        al_x = float(kp[15, 0]); ar_x = float(kp[16, 0])
-                        if all(v > 0 for v in [kl_x, kr_x, al_x, ar_x]):
-                            if kl_x > al_x + cfg.get("valgus_px", 15):
-                                m = _msg(msgs, "knee_valgus")
-                                if m: issues.append(_Issue(m, Priority.CRITICAL, True))
-                            if kr_x < ar_x - cfg.get("valgus_px", 15):
-                                m = _msg(msgs, "knee_valgus")
-                                if m: issues.append(_Issue(m, Priority.CRITICAL, True))
-                    except (IndexError, ValueError):
-                        pass
+                # Knee valgus (knees caving in) — frontal-plane projection only.
+                # Uses the registry's existing "knee_cave_ratio" and "knees_cave"
+                # message. The old code looked up "knee_valgus"/"valgus_px", which
+                # the registry never defined, so this cue could not be shown at
+                # all. It is a non-blocking WARNING until the threshold has been
+                # checked against labelled frontal squats.
+                if _knee_valgus(kp, cfg.get("knee_cave_ratio", 0.60)):
+                    m = _msg(msgs, "knees_cave")
+                    if m: issues.append(_Issue(m, Priority.WARNING))
 
             # ── Up-phase: check lockout ────────────────────────────────────
             if ai_state == "up" and knee > 0 and knee < cfg.get("up_min", 160.0):
@@ -344,11 +376,10 @@ class FeedbackEngine:
                 angles.get("Right Elbow", 0.0),
             )
             body_align = angles.get("Body Align",     0.0)
-            hip_angle  = angles.get("Hip",            0.0)
 
             # ── Always-on: hip sag / pike (body alignment) ───────────────────
             # Only meaningful while horizontal (plank/down/up states)
-            if ai_state in {"down", "up", "plank"} and body_align > 0:
+            if ai_state in {"down", "up", "plank", "descending", "rising"} and body_align > 0:
                 if body_align < cfg.get("hip_sag_max", 155.0):
                     m = _msg(msgs, "hip_sag")
                     if m: issues.append(_Issue(m, Priority.CRITICAL, True))
@@ -372,7 +403,7 @@ class FeedbackEngine:
 
             # ── Up-phase: lockout ─────────────────────────────────────────────
             if ai_state == "up" and elbow > 0 and elbow < cfg.get("up_min", 150.0):
-                m = _msg(msgs, "not_extended")
+                m = _msg(msgs, "incomplete")
                 if m: issues.append(_Issue(m, Priority.TIP))
 
         except (KeyError, AttributeError):
@@ -464,7 +495,7 @@ class FeedbackEngine:
             if ai_state == "neutral" and elbow > 0 and elbow < 135:
                 m = _msg(msgs, "not_extended")
                 if m: issues.append(_Issue(m, Priority.WARNING))
-            # "up" = chin over bar; elbows should be well flexed
+            # The top-phase prediction is not a measurement of chin/bar clearance.
             if ai_state == "up" and elbow > 0 and elbow > 95:
                 m = _msg(msgs, "not_pulled")
                 if m: issues.append(_Issue(m, Priority.WARNING))
@@ -753,6 +784,32 @@ class FeedbackEngine:
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
+def _knee_valgus(kp: Optional[np.ndarray], ratio: float) -> bool:
+    """True when knee separation / ankle separation falls below `ratio`.
+
+    A ratio of two horizontal distances does not depend on how large the athlete
+    is in the image or on whether they face the camera or face away, unlike a
+    fixed pixel offset with a hard-coded left/right sign. It is only meaningful
+    in a frontal projection: from the side both distances collapse and reflect
+    depth, not valgus, so the check abstains unless the view is frontal. It also
+    abstains for a feet-together stance, where the denominator is too small to
+    trust. An engineering heuristic, not a clinical valgus measurement.
+    """
+    if kp is None or not isinstance(kp, np.ndarray) or kp.shape != (17, 2):
+        return False
+    pts = kp[[11, 12, 13, 14, 15, 16]].astype(np.float64)
+    if not np.isfinite(pts).all() or np.any(np.all(pts == 0.0, axis=1)):
+        return False
+    if not math.isfinite(ratio) or ratio <= 0 or detect_view_angle(kp) != "front":
+        return False
+    hip_w   = abs(float(kp[11, 0]) - float(kp[12, 0]))
+    knee_w  = abs(float(kp[13, 0]) - float(kp[14, 0]))
+    ankle_w = abs(float(kp[15, 0]) - float(kp[16, 0]))
+    if hip_w < 1.0 or ankle_w < 0.5 * hip_w:
+        return False
+    return knee_w / ankle_w < ratio
+
 
 def _avg_nz(*values: float) -> float:
     """Mean of positive finite values; 0.0 if none."""

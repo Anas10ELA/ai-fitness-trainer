@@ -27,6 +27,7 @@ from typing import Dict, Optional
 
 from dl_engine import DLEngine
 from exercises import Exercise
+from live_form import LiveFormCoach
 from feedback  import FeedbackEngine
 from rep_policy import resolve_rep_policy
 from temporal  import TemporalValidator
@@ -79,6 +80,7 @@ class Session:
     def __post_init__(self) -> None:
         self.engine      = self._build_engine(self.exercise)
         self.feedback    = FeedbackEngine(cooldown_scale=1.0)
+        self.live_form   = LiveFormCoach(self.exercise.value)   # validated checks (push-ups)
         self.temporal    = TemporalValidator()
         self.smoother    = KalmanKeypoints()
         self.fps         = FPSCounter(window=30)
@@ -105,6 +107,7 @@ class Session:
         self.exercise  = new_exercise
         self.engine    = self._build_engine(new_exercise)
         self.feedback.reset()
+        self.live_form = LiveFormCoach(new_exercise.value)
         self.temporal.reset()
         self.smoother.reset()
         self.tracker.reset()
@@ -122,6 +125,7 @@ class Session:
     def reset_reps(self) -> None:
         self.engine.reset()
         self.feedback.reset()
+        self.live_form.reset()
         self.temporal.reset()
         self.tracker.reset()
         self.prev_angles.clear()
@@ -155,6 +159,8 @@ class Session:
             "duration_secs":     round(self.duration_secs, 1),
             "track_id_switches": self.tracker.total_id_switches,
             "track_stability":   round(self.tracker.stability_ratio, 3),
+            # Per-rep form verdicts of this session (push-ups, validated checks); None otherwise.
+            "form_report":       self.live_form.summary() if self.live_form.enabled else None,
         }
 
 
