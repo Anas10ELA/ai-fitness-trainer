@@ -203,8 +203,9 @@ two tops, with thresholds set as fractions of that repetition's own amplitude. A
 clip edge is not counted; one or two dropped pose frames are bridged, longer gaps are not; and a
 posture gate drops elbow cycles made while the body changes posture (kneeling, getting up); a
 hands-planted gate drops cycles where the wrists are not below the shoulders and the hips, move more
-than the shoulders, or where the knees bend by more than 40 deg (arm movement while standing, pull-ups,
-squats). On 265 non-push-up Penn Action clips false reps fell from 108 to 2 and on the 60 Mendeley squat
+than the shoulders, where the knees bend by more than 40 deg, or, in a side view, where the thigh is
+more than 30 deg from horizontal (arm movement while standing, pull-ups, squats, and bending the arms
+on all fours with the hips folded up; a knee push-up with the thigh in line still counts). On 265 non-push-up Penn Action clips false reps fell from 108 to 2 and on the 60 Mendeley squat
 clips from 122 to 8 of 157 cycles; real push-ups 393 -> 370 (Penn -6%, Mendeley 196 -> 190, labelled 30/30;
 `scripts/evaluate_pushup_gate.py`); a leg
 reading that is anatomically impossible (body line < 45°, knee < 20°: a mis-placed ankle) counts as
@@ -327,7 +328,7 @@ tools/  benchmarks/         ONNX/TensorRT export and benchmark scripts
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-450 passed, 2 expected failures (the unmet Kalman smoothing specification) on 2026-11-13. An earlier
+451 passed, 2 expected failures (the unmet Kalman smoothing specification) on 2026-11-13. An earlier
 372-test revision ran green 16 times in a row. One unidentified intermittent failure was seen once before that. The JavaScript
 tests (`tests/upload_selection.test.cjs`) need Node and were not run in this revision.
 

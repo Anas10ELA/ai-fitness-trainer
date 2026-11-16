@@ -64,6 +64,13 @@ class PushupPhasePolicy:
     # within the rep: those squats p10 30 / median 49 deg, push-ups median 8 / p90 28 deg.
     # 40 deg removes 27 of the 35 and costs 15 of 355 push-up reps (4.2%, mostly leg glitches).
     max_knee_range_deg: float = 40.
+    # Thigh near horizontal (2026-11-16): on all fours with the hips folded up (knees planted,
+    # thigh near vertical) and bending the arms is not a push-up, standard or on the knees,
+    # where the thigh stays in line with the torso. Side views only: a front view
+    # foreshortens the thigh to ~80 deg. Side-view push-ups (Mendeley, 85 reps): thigh pitch
+    # max 24 deg; the owner's kneeling reps: 36-65 deg. Set from those 8 reps.
+    max_thigh_pitch_deg: float = 30.
+    side_view_max_shoulder_ratio: float = .39     # same test as form_norms.FormPolicy
 
 
 POLICY = PushupPhasePolicy()
@@ -208,7 +215,9 @@ def hands_planted_gate(keypoints, scores, repetitions, side, *, policy=POLICY):
     hip is visible too (hands on the floor; squats fail this), and the wrist's vertical
     range (P90-P10) must not exceed max_wrist_motion_ratio times the shoulder's. The knee
     angle (hip-knee-ankle) must not change by more than max_knee_range_deg within the rep
-    (a squat bends the knees; a push-up does not). Hidden hips or legs: that rule is skipped. Fewer than 3 such frames: kept, unverified. View-independent:
+    (a squat bends the knees; a push-up does not). In a side view the thigh (hip to knee) must
+    stay within max_thigh_pitch_deg of horizontal: on all fours with the hips folded up the
+    thigh is near vertical. Hidden hips or legs: those rules are skipped. Fewer than 3 such frames: kept, unverified. View-independent:
     it holds side-on and facing the camera, where a torso-tilt rule fails.
     Returns (kept, rejected).
     """
@@ -240,7 +249,24 @@ def hands_planted_gate(keypoints, scores, repetitions, side, *, policy=POLICY):
             knee = knee[np.isfinite(knee)]
             if len(knee) >= 3:
                 knee_range = float(np.percentile(knee, 90) - np.percentile(knee, 10))
-        if knee_range is not None and knee_range > policy.max_knee_range_deg:
+        # Camera view of this rep (shoulder width / torso length) and thigh pitch from horizontal.
+        view_ok = seen[rows][:, [5, 6, 11, 12]].all(axis=1)
+        view_ratio = thigh_pitch = None
+        if view_ok.sum() >= 3:
+            v = points[rows[view_ok]]
+            width = np.linalg.norm(v[:, 5] - v[:, 6], axis=1)
+            torso = np.linalg.norm(v[:, [5, 6]].mean(axis=1) - v[:, [11, 12]].mean(axis=1), axis=1)
+            good = torso > 1e-6
+            view_ratio = float(np.median(width[good] / torso[good])) if good.sum() >= 3 else None
+        thigh_ok = seen[rows][:, [h, h + 2]].all(axis=1)
+        if thigh_ok.sum() >= 3:
+            d = points[rows[thigh_ok], h + 2] - points[rows[thigh_ok], h]
+            thigh_pitch = float(np.median(np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))))
+        if (view_ratio is not None and view_ratio <= policy.side_view_max_shoulder_ratio
+                and thigh_pitch is not None and thigh_pitch > policy.max_thigh_pitch_deg):
+            rejected.append(dict(start_row=rep.start, end_row=rep.end, reason='kneeling_with_hips_folded',
+                                 thigh_pitch_deg=round(thigh_pitch, 1), shoulder_ratio=round(view_ratio, 2)))
+        elif knee_range is not None and knee_range > policy.max_knee_range_deg:
             rejected.append(dict(start_row=rep.start, end_row=rep.end, reason='knees_bending_like_a_squat',
                                  knee_range_deg=round(knee_range, 1)))
         elif (below < policy.min_wrists_below_share or ratio > policy.max_wrist_motion_ratio

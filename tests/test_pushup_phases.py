@@ -319,6 +319,28 @@ def test_a_squat_with_moving_arms_is_not_a_pushup():
     assert not kept and rejected[0]['reason'] == 'knees_bending_like_a_squat'
 
     hanging = kp.copy()
-    hanging[:, [11, 12], 1] = hanging[:, [9, 10], 1].mean(axis=1, keepdims=True) + 40.   # hips BELOW the wrists
+    hanging[:, [11, 12, 13, 14, 15, 16], 1] = hanging[:, [9, 10], 1].mean(axis=1, keepdims=True) + 40.   # hips and legs BELOW the wrists
     kept, rejected = hands_planted_gate(hanging, scores, reps, 'left')
     assert not kept and rejected[0]['wrists_below_hips_share'] == 0
+
+
+def test_kneeling_with_hips_folded_is_not_a_pushup_but_a_knee_pushup_is():
+    """Reported in live use: on all fours, hips up, bending the arms counted as reps."""
+    from offline_analysis.pushup_phases import hands_planted_gate
+    theta = curve(3)
+    kp, scores = side_pushup_pose(theta)
+    reps = _reps(kp, scores, theta)
+    knee_pushup = kp.copy()                                           # knees on the floor, thigh in line
+    knee_pushup[:, [15, 16]] = knee_pushup[:, [13, 14]] + [0., 80.]   # shins down to the floor
+    kept, rejected = hands_planted_gate(knee_pushup, scores, reps, 'left')
+    assert len(kept) == 3 and not rejected
+    folded = knee_pushup.copy()
+    folded[:, [13, 14]] = folded[:, [11, 12]] + [10., 90.]            # knee straight below the hip: thigh vertical
+    folded[:, [15, 16]] = folded[:, [13, 14]] + [80., 0.]
+    kept, rejected = hands_planted_gate(folded, scores, reps, 'left')
+    assert not kept and rejected[0]['reason'] == 'kneeling_with_hips_folded' and rejected[0]['thigh_pitch_deg'] > 60
+    front = folded.copy()                                             # facing the camera: the rule does not apply
+    front[:, 5], front[:, 6] = front[:, 5] - [0., 0.], front[:, 5] + [150., 0.]
+    front[:, 11], front[:, 12] = front[:, 11], front[:, 11] + [120., 0.]
+    kept, rejected = hands_planted_gate(front, scores, reps, 'left')
+    assert not any(r['reason'] == 'kneeling_with_hips_folded' for r in rejected)
