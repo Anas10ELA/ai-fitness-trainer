@@ -62,6 +62,9 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--show-tracking",     action="store_true", default=cfg.show_tracking)
     p.add_argument("--no-voice",          action="store_true",
                    help="Disable spoken setup instructions and live cues (counts, corrections) in the desktop app")
+    p.add_argument("--start-workout",     action="store_true",
+                   help="Skip the welcome screen and menu and start the --exercise workout at once "
+                        "(demos and replaying a video file)")
     p.add_argument("--iou-threshold",     type=float, default=cfg.tracker_iou_threshold)
     p.add_argument("--max-lost",          type=int,   default=cfg.tracker_max_lost)
     p.add_argument("--detect-interval",   type=int,   default=cfg.detection_interval)
@@ -543,7 +546,8 @@ def main() -> None:
     voice_on = cfg.voice_enabled and not args.no_voice
     voice = LiveVoiceCoach(SapiSpeaker(cfg.voice_language) if voice_on else None, enabled=voice_on)
 
-    ui_state        = "WELCOME"
+    ui_state        = "MENU" if args.start_workout else "WELCOME"
+    auto_start      = bool(args.start_workout)
     exercises_list  = [e.value for e in Exercise]
     selected_ex_idx = (exercises_list.index(args.exercise)
                        if args.exercise in exercises_list else 0)
@@ -558,9 +562,19 @@ def main() -> None:
     frames_read = 0
     media_ts: Optional[float] = None
 
+    # Fit the window to the screen: a 1080p phone video opened a 1920x1080 window that ran off a
+    # laptop screen (the bottom was cut off in screen recordings). --save still writes full frames.
+    cv2.namedWindow("AI Fitness", cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+    _fitted = False
+
     try:
         while True:
             ret, frame = cap.read()
+            if ret and not _fitted:
+                h0, w0 = frame.shape[:2]
+                scale = min(1.0, 1280 / w0, 720 / h0)
+                cv2.resizeWindow("AI Fitness", int(w0 * scale), int(h0 * scale))
+                _fitted = True
             if not ret:
                 break
             if file_source:
@@ -601,7 +615,8 @@ def main() -> None:
                 elif key in [2555904, 65363, ord('d'), ord('D')]:
                     if selected_ex_idx % 3 < 2 and selected_ex_idx + 1 < len(exercises_list):
                         selected_ex_idx += 1
-                elif key in [13, 10]:
+                elif key in [13, 10] or auto_start:
+                    auto_start = False
                     chosen = Exercise(exercises_list[selected_ex_idx])
                     session.switch(chosen, worker)
                     if voice_on:
