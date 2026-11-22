@@ -166,7 +166,7 @@ def test_pushup_is_accepted_and_recorded(client):
                   headers={'x-filename':'pushups.mp4'})
     assert r.status_code==202
     assert completed(client, r.json()['id'])['exercise']=='pushup'
-    assert client.get('/api/health').json()['exercises']==['pullup','pushup','squat']
+    assert client.get('/api/health').json()['exercises']==['pullup','pushup']
 
 
 def test_pushup_report_uses_neutral_phase_keys(tmp_path):

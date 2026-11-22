@@ -19,7 +19,9 @@ from server.review_store import (ROOT, REVIEWS, MAX_BYTES, MAX_SECONDS, MAX_STOR
                                  TERMINAL, job_path, read_status, write_status)
 
 
-EXERCISES = ('pullup', 'pushup', 'squat')
+# Squat was removed from uploads (2026-11-22, owner's decision): its form check failed its
+# evaluation and its counting was never validated. The squat code stays for the record.
+EXERCISES = ('pullup', 'pushup')
 
 
 def create_app(storage=REVIEWS, worker_module='scripts.review_uploaded_video', reference_root=LIBRARY):
@@ -121,7 +123,7 @@ def create_app(storage=REVIEWS, worker_module='scripts.review_uploaded_video', r
             raise HTTPException(422, 'Invalid rotation')
         exercise = request.query_params.get('exercise', 'pullup')
         if exercise not in EXERCISES:
-            raise HTTPException(422, 'This prototype currently supports pull-ups, push-ups and squats only.')
+            raise HTTPException(422, 'This prototype currently supports pull-ups and push-ups only.')
         selection = None
         reference = request.query_params.get('reference')
         if reference:

@@ -27,7 +27,7 @@ Computer-vision coaching from a single camera, in two modes that share one pose 
 
 | Mode | What it does | Entry point | Scope today |
 |------|--------------|-------------|-------------|
-| **Video review** (primary) | Upload a recorded set; get an annotated video, per-cycle timing and body measurements, and differences from a reference clip | `server.upload_api` (local web app) | Pull-ups, push-ups, squats |
+| **Video review** (primary) | Upload a recorded set; get an annotated video, per-cycle timing and body measurements, and differences from a reference clip | `server.upload_api` (local web app) | Pull-ups, push-ups |
 | **Live coaching** | Webcam or file: rep counting, timed holds, form messages, spoken cues | `main.py` (desktop) · `server.main_api` (WebSocket API) | 12 exercises with a checkpoint |
 
 The project prefers **abstaining over guessing**: when a joint is not visible, tracking breaks, or a
@@ -262,9 +262,9 @@ pose model that has foot points (RTMPose-s Halpe-26, `scripts/extract_feet.py`),
 (≥ 4/5 bad flagged and ≥ 3/4 good passed): heel only 1/5 and 3/4 (0.475); with the three side checks 3/5 and
 2/4 (0.55). Failed. The absolute heel-toe angle carries a per-camera offset of −5° to +9°. Measured after
 the fact, the rise relative to each clip's own resting angle separated the groups (bad 11–47°, good 8–10°),
-but that was found on the same 9 clips with a 1° margin, so it is a hypothesis for new data, not a result. The squat
-review still counts reps (from hip height, any view; spot-checked by eye on one clip, not evaluated against
-labels) and shows timing; its form box states that form is not validated and why. The squat checks stay in
+but that was found on the same 9 clips with a 1° margin, so it is a hypothesis for new data, not a result. Squat
+upload was then removed from the app (2026-11-22): its counting (from hip height) was never evaluated
+against labels and its form check failed, so the app offers pull-ups and push-ups only. The squat code stays in
 `offline_analysis/squat_form.py`, disabled, with the rejected evaluations in `results/form_norms/`.
 
 **It only works side-on.** From a diagonal camera the same checks scored a balanced accuracy of **0.375, worse
