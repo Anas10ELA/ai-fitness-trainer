@@ -140,6 +140,7 @@ class _InferenceWorker:
         self._keypoints    = None
         self._scores       = None
         self._running      = False
+        self._done         = threading.Event()   # set after each processed frame
         self._thread       = threading.Thread(target=self._loop, daemon=True)
 
     def start(self)  -> None:
@@ -156,6 +157,19 @@ class _InferenceWorker:
             self._pending    = frame
             self._pending_ts = ts
         self._evt.set()
+
+    def submit_and_wait(self, frame: np.ndarray, ts: Optional[float] = None,
+                        timeout: float = 30.0) -> bool:
+        """Video FILE replay: process every frame before the next one is read.
+
+        submit() keeps only the newest frame, which is right for a camera. A file is
+        read faster than the models run (most of all while they warm up), so frames
+        were dropped: a 16 s pull-up clip showed no skeleton for its first 7 s and its
+        reps were counted late. Waiting here makes a replay match the video.
+        """
+        self._done.clear()
+        self.submit(frame, ts)
+        return self._done.wait(timeout)
 
     def result_with_ts(self) -> Tuple:
         """result() plus the media timestamp of the frame that produced it."""
@@ -194,6 +208,7 @@ class _InferenceWorker:
                 self._track_result = track_result
                 self._keypoints    = kp
                 self._scores       = sc
+            self._done.set()
 
     def _infer(self, frame: np.ndarray) -> Tuple:
         t0 = time.perf_counter()
@@ -631,7 +646,10 @@ def main() -> None:
             # ── WORKOUT ───────────────────────────────────────────────────────
             elif ui_state == "WORKOUT":
                 fps.tick_display()
-                worker.submit(frame, media_ts)
+                if file_source:
+                    worker.submit_and_wait(frame, media_ts)   # every frame, in order
+                else:
+                    worker.submit(frame, media_ts)            # camera: newest frame wins
 
                 detected, track_result_new, kp_new, sc_new, kp_ts = worker.result_with_ts()
 
