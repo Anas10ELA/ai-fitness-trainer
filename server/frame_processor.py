@@ -211,6 +211,14 @@ class FrameProcessor:
             fb_msg, rep_blocked = "", False
 
         # Push-ups: validated per-rep checks and counting replace the old rules.
+        # Pull-ups: counted with the upload method (phase model + set detector).
+        live_pullup = getattr(session, 'live_pullup', None)
+        if live_pullup is not None and live_pullup.enabled:
+            try:
+                session.reps = live_pullup.observe(time.monotonic(), kp, scores)
+            except Exception:
+                log.warning('FrameProcessor: live pull-up counter failed:
+%s', traceback.format_exc())
         live_form = getattr(session, 'live_form', None)
         if live_form is not None and live_form.enabled:
             try:

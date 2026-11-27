@@ -41,6 +41,7 @@ from voice_cues import build_voice_script
 from voice_scheduler import LiveVoiceCoach, SapiSpeaker
 from live_form import LiveFormCoach, LiveVerdict, draw_verdict
 from live_report import draw_panel, save_report
+from live_pullup import LivePullupCounter
 
 log = logging.getLogger(__name__)
 
@@ -337,6 +338,8 @@ class _Session:
         # Validated per-rep checks and counting (push-ups); disabled for others.
         self.live_form = LiveFormCoach(exercise.value)
         self.live_verdict: Optional[LiveVerdict] = None
+        # Pull-ups: counted live with the upload method (phase model + set detector).
+        self.live_pullup = LivePullupCounter() if exercise.value == 'pullup' else None
         self.started = time.time()
         self.temporal  = TemporalValidator()
         self.angles:   Dict[str, float] = {}
@@ -366,7 +369,9 @@ class _Session:
     @property
     def counter(self) -> _CounterShim:
         return _CounterShim(self.engine, self.ai_state,
-                            self.live_form.reps if self.live_form.enabled else None)
+                            self.live_form.reps if self.live_form.enabled
+                            else self.live_pullup.reps if self.live_pullup is not None and self.live_pullup.enabled
+                            else None)
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -386,6 +391,7 @@ class _Session:
         self.exercise = new_exercise
         self.feedback = FeedbackEngine()
         self.live_form = LiveFormCoach(new_exercise.value)
+        self.live_pullup = LivePullupCounter() if new_exercise.value == 'pullup' else None
         self.live_verdict = None
         self.temporal = TemporalValidator()
         self.prev_angles.clear()
@@ -409,6 +415,8 @@ class _Session:
         self.engine.reset_reps()
         self.feedback.reset()
         self.live_form.reset()
+        if self.live_pullup is not None:
+            self.live_pullup.reset()
         self.live_verdict = None
         self.temporal.reset()
         self.prev_angles.clear()
@@ -460,6 +468,11 @@ class _Session:
                 self.rep_blocked = False
             except Exception:
                 log.debug('live form check skipped', exc_info=True)
+        if self.live_pullup is not None and self.live_pullup.enabled:
+            try:
+                self.live_pullup.observe(now if now is not None else time.monotonic(), kp, sc)
+            except Exception:
+                log.debug('live pull-up counter skipped', exc_info=True)
         self.profiler.add("6. FSM & Feedback", (time.perf_counter() - t6) * 1000)
 
 

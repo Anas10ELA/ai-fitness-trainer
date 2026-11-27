@@ -130,6 +130,9 @@ $env:YOUTUBE_API_KEY = '...'     # a YouTube Data API key; read from the environ
 
 Keys in the workout view: `Esc` quit · `M` menu · `R` reset the count.
 
+Pull-ups are counted live with the upload method (`live_pullup.py`: four-phase model + set
+detector on a sliding 12 s buffer): your 5-rep test clip counts 5, where the old live counter said 9.
+
 Push-ups show a **live report** panel (left): reps, good form, issues, and the last six reps with
 their verdict. On `Esc`, `R` or `M` the session is saved to `results/live_sessions/<time>_<exercise>/`
 as `report.json` and `report.html` (verdicts and numbers only: no video, images or keypoints); the
@@ -328,7 +331,7 @@ tools/  benchmarks/         ONNX/TensorRT export and benchmark scripts
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-451 passed, 2 expected failures (the unmet Kalman smoothing specification) on 2026-11-13. An earlier
+453 passed, 2 expected failures (the unmet Kalman smoothing specification) on 2026-11-13. An earlier
 372-test revision ran green 16 times in a row. One unidentified intermittent failure was seen once before that. The JavaScript
 tests (`tests/upload_selection.test.cjs`) need Node and were not run in this revision.
 

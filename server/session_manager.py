@@ -28,6 +28,7 @@ from typing import Dict, Optional
 from dl_engine import DLEngine
 from exercises import Exercise
 from live_form import LiveFormCoach
+from live_pullup import LivePullupCounter
 from feedback  import FeedbackEngine
 from rep_policy import resolve_rep_policy
 from temporal  import TemporalValidator
@@ -81,6 +82,7 @@ class Session:
         self.engine      = self._build_engine(self.exercise)
         self.feedback    = FeedbackEngine(cooldown_scale=1.0)
         self.live_form   = LiveFormCoach(self.exercise.value)   # validated checks (push-ups)
+        self.live_pullup = LivePullupCounter() if self.exercise.value == 'pullup' else None
         self.temporal    = TemporalValidator()
         self.smoother    = KalmanKeypoints()
         self.fps         = FPSCounter(window=30)
@@ -108,6 +110,7 @@ class Session:
         self.engine    = self._build_engine(new_exercise)
         self.feedback.reset()
         self.live_form = LiveFormCoach(new_exercise.value)
+        self.live_pullup = LivePullupCounter() if new_exercise.value == 'pullup' else None
         self.temporal.reset()
         self.smoother.reset()
         self.tracker.reset()
@@ -126,6 +129,8 @@ class Session:
         self.engine.reset()
         self.feedback.reset()
         self.live_form.reset()
+        if getattr(self, 'live_pullup', None) is not None:
+            self.live_pullup.reset()
         self.temporal.reset()
         self.tracker.reset()
         self.prev_angles.clear()
